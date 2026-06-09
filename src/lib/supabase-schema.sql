@@ -24,10 +24,21 @@ CREATE TABLE IF NOT EXISTS public.garden_plans (
   zip_code TEXT,
   city_name TEXT,
   climate_zone TEXT,
+  preferences JSONB DEFAULT '{}',
+  scene_analysis JSONB DEFAULT '{}',
+  design_concept JSONB DEFAULT '{}',
+  garden_analysis JSONB DEFAULT '{}',
+  planting_placements JSONB DEFAULT '[]',
   identified_plants JSONB DEFAULT '[]',
   selected_plants JSONB DEFAULT '[]',
   plant_recommendations JSONB DEFAULT '[]',
   preview_image_url TEXT,
+  preview_source_type TEXT CHECK (preview_source_type IN ('image-edit', 'text-to-image', 'placeholder')),
+  preview_versions JSONB DEFAULT '[]',
+  seasonal_preview_versions JSONB DEFAULT '[]',
+  generation_status TEXT DEFAULT 'draft' CHECK (generation_status IN ('draft', 'generated', 'failed')),
+  generation_error TEXT,
+  source_metadata JSONB DEFAULT '{}',
   is_favorite BOOLEAN DEFAULT false
 );
 
@@ -35,6 +46,19 @@ CREATE TABLE IF NOT EXISTS public.garden_plans (
 CREATE INDEX IF NOT EXISTS idx_garden_plans_user_id ON public.garden_plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_garden_plans_created_at ON public.garden_plans(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_garden_plans_favorite ON public.garden_plans(user_id, is_favorite);
+
+-- Existing-project upgrades. Safe to run repeatedly.
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preferences JSONB DEFAULT '{}';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS scene_analysis JSONB DEFAULT '{}';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS design_concept JSONB DEFAULT '{}';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS garden_analysis JSONB DEFAULT '{}';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS planting_placements JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preview_source_type TEXT;
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preview_versions JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS seasonal_preview_versions JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS generation_status TEXT DEFAULT 'draft';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS generation_error TEXT;
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS source_metadata JSONB DEFAULT '{}';
 
 -- 4. Enable Row Level Security
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;

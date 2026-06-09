@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback } from 'react';
-import { useDropzone } from 'react-dropzone';
+import { useCallback, useState } from 'react';
+import { FileRejection, useDropzone } from 'react-dropzone';
+import { IconGlyph } from '@/components/EditorialUI';
 import { useT } from '@/lib/i18n';
 
 interface UploadZoneProps {
@@ -11,13 +12,25 @@ interface UploadZoneProps {
 
 export default function UploadZone({ onFileSelect, disabled }: UploadZoneProps) {
   const t = useT();
+  const [error, setError] = useState('');
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
+    setError('');
     if (acceptedFiles.length > 0) onFileSelect(acceptedFiles[0]);
   }, [onFileSelect]);
 
+  const onDropRejected = useCallback((rejections: FileRejection[]) => {
+    const firstError = rejections[0]?.errors[0]?.code;
+    if (firstError === 'file-too-large') {
+      setError('File is too large. Please upload an image under 10MB.');
+      return;
+    }
+    setError('Unsupported file. Please upload a JPG, PNG, or WEBP image.');
+  }, []);
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    onDropRejected,
     accept: { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
     maxFiles: 1,
     maxSize: 10 * 1024 * 1024,
@@ -27,27 +40,31 @@ export default function UploadZone({ onFileSelect, disabled }: UploadZoneProps) 
   return (
     <div
       {...getRootProps()}
-      className={`relative border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all duration-200
-        ${isDragActive ? 'border-garden-500 bg-garden-50 scale-[1.02]' : 'border-gray-300 hover:border-garden-400 hover:bg-gray-50'}
-        ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+      role="button"
+      aria-disabled={disabled}
+      aria-label={t.upload.dragInactive}
+      className={`editorial-card relative cursor-pointer overflow-hidden border-2 border-dashed p-8 text-center transition-colors duration-200 sm:p-12
+        ${isDragActive ? 'border-app-primary bg-app-primary/[0.12]' : 'border-white/20 hover:border-app-primary hover:bg-white/10'}
+        ${disabled ? 'cursor-not-allowed opacity-55' : ''}`}
     >
-      <input {...getInputProps()} />
-      <div className="flex flex-col items-center gap-3">
-        <div className={`p-4 rounded-full ${isDragActive ? 'bg-garden-100' : 'bg-gray-100'}`}>
-          <svg className={`w-8 h-8 ${isDragActive ? 'text-garden-600' : 'text-gray-400'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
+      <input {...getInputProps()} aria-describedby={error ? 'upload-error' : undefined} />
+      <div className="relative flex flex-col items-center gap-3">
+        <div className={`flex min-h-16 min-w-16 items-center justify-center rounded-full border border-white/10 ${isDragActive ? 'bg-app-primary text-app-primary-contrast' : 'bg-white/10 text-app-muted'}`}>
+          <IconGlyph name="upload" className={`h-8 w-8 ${isDragActive ? 'text-white' : 'text-app-muted'}`} />
         </div>
         {isDragActive ? (
-          <p className="text-garden-600 font-medium">{t.upload.dragActive}</p>
+          <p className="font-semibold text-app-primary">{t.upload.dragActive}</p>
         ) : (
           <>
-            <p className="text-gray-700 font-medium">{t.upload.dragInactive}</p>
-            <p className="text-gray-400 text-sm">{t.upload.clickToBrowse}</p>
-            <p className="text-gray-400 text-xs mt-1">{t.upload.fileLimit}</p>
+            <p className="font-semibold text-app-text">{t.upload.dragInactive}</p>
+            <p className="text-sm text-app-muted">{t.upload.clickToBrowse}</p>
+            <p className="mt-1 text-xs font-medium text-app-muted">{t.upload.fileLimit}</p>
           </>
+        )}
+        {error && (
+          <p id="upload-error" className="status-error mt-2" role="alert">
+            {error}
+          </p>
         )}
       </div>
     </div>

@@ -1,99 +1,389 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
+import { IconGlyph, PageIntro } from '@/components/EditorialUI';
+import { GardenBeforeAfter, LayeredGardenMap, VersionTimeline } from '@/components/GardenStudioVisuals';
 import { useGardenStore } from '@/store/useGardenStore';
 import { getClimateZoneLabel } from '@/lib/plants';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
+import { createClient } from '@/lib/supabase/client';
+import type { PlantRecommendation } from '@/types';
+
+const summaryCopy = {
+  zh: {
+    ready: '方案已生成',
+    overview: '方案概览',
+    visualPlan: '视觉方案',
+    plantingMap: '俯视种植位置',
+    plantingGuidance: '种植与养护',
+    plantPalette: '植物清单',
+    currentPlants: '现有植物',
+    climate: '气候',
+    plants: '植物',
+    versions: '版本',
+    aiSource: 'AI 方案来源',
+    localSource: '本地规则方案',
+    concept: '设计方向',
+    waterPlan: '需水策略',
+    maintenance: '维护强度',
+    carePlan: '养护计划',
+    plantingSteps: '种植步骤',
+    noCare: '完成种植后保持深浇定根，并根据土壤湿度逐步降低浇水频率。',
+    selectedPlantCount: '已保留植物',
+    recommendedPlantCount: '推荐植物',
+    savePlan: '保存方案',
+    saved: '方案已保存',
+    saveUnavailable: '保存需要先配置 Supabase 并登录账号。',
+    saveFailed: '保存失败，请稍后重试。',
+  },
+  en: {
+    ready: 'Plan ready',
+    overview: 'Plan Overview',
+    visualPlan: 'Visual Plan',
+    plantingMap: 'Top-Down Planting Map',
+    plantingGuidance: 'Planting & Care',
+    plantPalette: 'Plant Palette',
+    currentPlants: 'Current Plants',
+    climate: 'Climate',
+    plants: 'Plants',
+    versions: 'Versions',
+    aiSource: 'AI plan source',
+    localSource: 'Local rule plan',
+    concept: 'Design direction',
+    waterPlan: 'Water strategy',
+    maintenance: 'Maintenance',
+    carePlan: 'Care plan',
+    plantingSteps: 'Planting steps',
+    noCare: 'After planting, water deeply for establishment and gradually reduce frequency based on soil moisture.',
+    selectedPlantCount: 'selected existing plants',
+    recommendedPlantCount: 'recommended plants',
+    savePlan: 'Save plan',
+    saved: 'Plan saved',
+    saveUnavailable: 'Saving requires Supabase configuration and a signed-in account.',
+    saveFailed: 'Save failed. Please try again.',
+  },
+};
+
+function plantDisplayName(rec: PlantRecommendation) {
+  return rec.plant.chineseName || rec.plant.commonName;
+}
 
 export default function SummaryPage() {
   const router = useRouter();
-  const { identifiedPlants, climateData, recommendations, previewImage, setCurrentStep, reset } = useGardenStore();
+  const {
+    identifiedPlants,
+    climateData,
+    recommendations,
+    selectedConcept,
+    preferences,
+    photoPreview,
+    location,
+    previewImage,
+    previewVersions,
+    seasonalPreviewVersions,
+    previewFeedback,
+    gardenAnalysis,
+    user,
+    setCurrentStep,
+    reset,
+  } = useGardenStore();
   const t = useT();
+  const [lang] = useLang();
+  const copy = summaryCopy[lang];
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'unavailable'>('idle');
 
-  useEffect(() => { setCurrentStep(7); if (!climateData || identifiedPlants.length === 0) router.push('/'); }, [climateData, identifiedPlants, router, setCurrentStep]);
+  useEffect(() => { setCurrentStep(8); if (!climateData || identifiedPlants.length === 0) router.push('/'); else if (previewVersions.length === 0 && !previewImage) router.push('/preview'); }, [climateData, identifiedPlants, previewVersions.length, previewImage, router, setCurrentStep]);
   const handleStartOver = () => { reset(); router.push('/'); };
+  const stripDataImages = <T,>(value: T): T =>
+    JSON.parse(JSON.stringify(value, (_key, item) => (typeof item === 'string' && item.startsWith('data:image') ? '[stored-in-browser]' : item))) as T;
 
   if (!climateData || identifiedPlants.length === 0) return null;
   const selectedPlants = identifiedPlants.filter((p) => p.selected);
   const zoneLabel = getClimateZoneLabel(climateData);
+  const finalImage = previewVersions[0]?.imageUrl || previewImage;
+  const visibleRecommendations = recommendations.slice(0, 8);
+  const valueLabel = (value: string) => {
+    const labels: Record<string, string> = {
+      low: t.values.low,
+      medium: t.values.medium,
+      high: t.values.high,
+      full: t.values.full,
+      partial: t.values.partial,
+      shade: t.values.shade,
+    };
+    return labels[value] || value;
+  };
+  const conceptText = selectedConcept
+    ? ({
+        'balanced-retreat': t.suggestions.concepts.balancedRetreat,
+        'low-care-seasonal': t.suggestions.concepts.lowCareSeasonal,
+        'flower-rich-habitat': t.suggestions.concepts.flowerRichHabitat,
+      } as Record<string, { name: string; description: string }>)[selectedConcept.id]
+    : null;
+  const activeConceptName = conceptText?.name || selectedConcept?.name || t.summary.gardenDesignConcept;
+  const activeConceptDescription = conceptText?.description || selectedConcept?.description || t.summary.tailoredPlan;
+  const aiProviderLabel = gardenAnalysis?.provider === 'zhipu' ? 'BigModel' : copy.localSource;
+  const safeFinalImage = finalImage?.startsWith('data:image') ? null : finalImage || null;
+  const handleSavePlan = async () => {
+    const supabase = createClient();
+    if (!supabase || !user) {
+      setSaveStatus('unavailable');
+      return;
+    }
+
+    setSaveStatus('saving');
+    const { error } = await supabase.from('garden_plans').insert({
+      user_id: user.id,
+      photo_url: photoPreview?.startsWith('data:image') ? null : photoPreview || null,
+      zip_code: location?.zipCode || null,
+      city_name: location?.cityName || null,
+      climate_zone: zoneLabel,
+      preferences: stripDataImages(preferences || {}),
+      scene_analysis: stripDataImages(gardenAnalysis?.sceneSummary ? { summary: gardenAnalysis.sceneSummary } : {}),
+      design_concept: stripDataImages(selectedConcept || {}),
+      garden_analysis: stripDataImages(gardenAnalysis || {}),
+      planting_placements: stripDataImages(gardenAnalysis?.placements || []),
+      identified_plants: stripDataImages(identifiedPlants),
+      selected_plants: stripDataImages(selectedPlants),
+      plant_recommendations: stripDataImages(recommendations),
+      preview_image_url: safeFinalImage,
+      preview_source_type: previewVersions[0]?.sourceType || null,
+      preview_versions: stripDataImages(previewVersions),
+      seasonal_preview_versions: stripDataImages(seasonalPreviewVersions),
+      generation_status: finalImage ? 'generated' : 'draft',
+      source_metadata: {
+        imageStorage: safeFinalImage ? 'url' : 'browser-only',
+        latestFeedback: previewFeedback,
+      },
+    });
+
+    setSaveStatus(error ? 'error' : 'saved');
+  };
 
   return (
     <>
       <Header />
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8 animate-fade-in">
-        <div className="text-center mb-10">
-          <div className="w-16 h-16 mx-auto mb-4 bg-garden-100 rounded-full flex items-center justify-center">
-            <svg className="w-8 h-8 text-garden-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-gray-900">{t.summary.title}</h1>
-          <p className="mt-2 text-gray-500">{t.summary.subtitle}</p>
-        </div>
-
-        <div className="bg-gradient-to-r from-garden-500 to-emerald-500 rounded-2xl p-6 text-white mb-6">
-          <h2 className="text-sm opacity-80 font-medium uppercase tracking-wider">{t.summary.climateLocation}</h2>
-          <p className="text-xl font-bold mt-2">{zoneLabel}</p>
-          <div className="flex gap-6 mt-3 text-sm opacity-90">
-            <span>{Math.round(climateData.avgTemp)}°F avg</span>
-            <span>{climateData.humidity}% humidity</span>
-            <span>{climateData.weather}</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-900">{t.summary.identifiedPlants}</h2>
-            <span className="text-sm text-garden-600 font-medium">{selectedPlants.length} selected</span>
-          </div>
-          <div className="space-y-3">
-            {selectedPlants.map((plant) => (
-              <div key={plant.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
-                <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-garden-100 to-emerald-100 flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-garden-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 2v10m0 0c-4 0-7 3-7 7h14c0-4-3-7-7-7z" /><path d="M8 12c0-4 4-7 4-7s4 3 4 7" /></svg>
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium text-gray-900">{plant.commonName}</p>
-                  <p className="text-xs text-gray-400 italic">{plant.scientificName}</p>
-                </div>
-                <span className="text-xs font-semibold text-garden-600 bg-garden-50 px-2 py-1 rounded-full">{Math.round(plant.score * 100)}%</span>
+      <main className="page-shell animate-fade-in">
+        <div className="page-container">
+          <div className="mb-8 grid gap-5 lg:grid-cols-[1.2fr_.8fr] lg:items-end">
+            <PageIntro eyebrow={copy.ready} title={t.summary.title} copy={t.summary.subtitle}>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <SummaryPill label={copy.climate} value={zoneLabel} />
+                <SummaryPill label={copy.plants} value={`${recommendations.length}`} />
+                <SummaryPill label={copy.versions} value={`${Math.max(previewVersions.length, finalImage ? 1 : 0)}`} />
               </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-900">{t.summary.recommendedPlants}</h2>
-            <span className="text-sm text-garden-600 font-medium">{recommendations.length} {t.summary.suggestions}</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {recommendations.slice(0, 8).map((rec) => (
-              <div key={rec.id} className="p-3 bg-gray-50 rounded-xl text-center">
-                <p className="font-medium text-sm text-gray-900 truncate">{rec.plant.commonName}</p>
-                {rec.plant.chineseName && <p className="text-xs text-gray-400">{rec.plant.chineseName}</p>}
-                <p className="text-xs text-garden-600 mt-1">{rec.plant.waterNeeds} water · {rec.plant.sunNeeds} sun</p>
+            </PageIntro>
+            <div className="editorial-card p-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-app-primary/25 bg-app-primary/[0.15] text-app-primary">
+                  <IconGlyph name="check" className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-app-primary">{copy.overview}</p>
+                  <h2 className="mt-1 text-xl font-semibold leading-tight text-app-text">{activeConceptName}</h2>
+                </div>
               </div>
-            ))}
+              <p className="mt-4 text-sm leading-6 text-app-muted">{activeConceptDescription}</p>
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <MetricBlock label={copy.waterPlan} value={selectedConcept?.waterUse ? valueLabel(selectedConcept.waterUse) : valueLabel(climateData.weather)} />
+                <MetricBlock label={copy.maintenance} value={selectedConcept?.maintenance ? valueLabel(selectedConcept.maintenance) : valueLabel(preferences?.maintenance || 'medium')} />
+              </div>
+              {previewFeedback && (
+                <p className="mt-4 rounded-2xl border border-app-primary/20 bg-app-primary/[0.12] px-3 py-2 text-sm font-semibold text-app-primary">
+                  {t.summary.latestFeedback}: {previewFeedback.rating}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        {previewImage && (
-          <div className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 mb-6">
-            <div className="p-4 border-b border-gray-50"><h2 className="font-semibold text-gray-900">{t.summary.designPreview}</h2></div>
-            <img src={previewImage} alt="Garden design preview" className="w-full h-auto" />
+          <section className="mb-8 grid gap-5 xl:grid-cols-[1.45fr_.75fr]">
+            <div>
+              <SectionHeading title={copy.visualPlan} eyebrow={t.summary.designPreview} />
+              {finalImage ? (
+                <GardenBeforeAfter before={photoPreview} after={finalImage} beforeLabel={t.summary.original} afterLabel={t.summary.finalPlan} compact />
+              ) : (
+                <div className="editorial-card flex min-h-[360px] items-center justify-center p-8 text-center">
+                  <p className="text-sm font-semibold text-app-muted">{t.preview.notAvailable}</p>
+                </div>
+              )}
+            </div>
+            <div className="space-y-5">
+              <div>
+                <SectionHeading title={t.summary.climateLocation} eyebrow={copy.overview} compact />
+                <div className="editorial-card p-5">
+                  <p className="text-2xl font-semibold text-app-text">{zoneLabel}</p>
+                  <div className="mt-4 grid gap-2 text-sm font-medium text-app-muted">
+                    <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-2">
+                      <span>{t.suggestions.avg}</span>
+                      <span className="text-app-text">{Math.round(climateData.avgTemp)}°F</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-2">
+                      <span>{t.location.humidity}</span>
+                      <span className="text-app-text">{climateData.humidity}%</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span>{copy.aiSource}</span>
+                      <span className="text-app-text">{aiProviderLabel}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <SectionHeading title={copy.currentPlants} eyebrow={`${selectedPlants.length} ${copy.selectedPlantCount}`} compact />
+                <div className="space-y-2">
+                  {selectedPlants.slice(0, 4).map((plant) => (
+                    <div key={plant.id} className="surface-card flex min-h-16 items-center gap-3 px-4 py-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 text-app-primary">
+                        <IconGlyph name="leaf" className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-app-text">{plant.commonName}</p>
+                        <p className="truncate text-xs italic text-app-muted">{plant.scientificName}</p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-app-primary">{Math.round(plant.score * 100)}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="mb-8">
+            <SectionHeading title={copy.plantingMap} eyebrow={copy.plantingGuidance} />
+            <LayeredGardenMap recommendations={recommendations} concept={selectedConcept} placements={gardenAnalysis?.placements} backgroundImage={photoPreview} />
+          </section>
+
+          {gardenAnalysis && (
+            <section className="mb-8 grid gap-5 lg:grid-cols-[.95fr_1.05fr]">
+              <div>
+                <SectionHeading title={copy.plantingSteps} eyebrow={gardenAnalysis.provider === 'zhipu' ? 'BigModel' : copy.localSource} compact />
+                <div className="space-y-3">
+                  {gardenAnalysis.plantingSteps.slice(0, 3).map((step, index) => (
+                    <div key={step.title} className="surface-card grid grid-cols-[2.5rem_1fr] gap-3 p-4">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-app-primary text-sm font-bold text-app-primary-contrast">
+                        {index + 1}
+                      </span>
+                      <span>
+                        <span className="block text-sm font-semibold text-app-text">{step.title}</span>
+                        <span className="mt-1 block text-sm leading-6 text-app-muted">{step.description}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <SectionHeading title={copy.carePlan} eyebrow={copy.plantingGuidance} compact />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(gardenAnalysis.careSchedule.length ? gardenAnalysis.careSchedule : [{ period: copy.carePlan, tasks: [copy.noCare] }]).slice(0, 4).map((item) => (
+                    <div key={item.period} className="surface-card p-4">
+                      <p className="text-sm font-semibold text-app-text">{item.period}</p>
+                      <ul className="mt-3 space-y-2">
+                        {item.tasks.slice(0, 3).map((task) => (
+                          <li key={task} className="flex gap-2 text-sm leading-5 text-app-muted">
+                            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-app-primary" />
+                            <span>{task}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
+          <section className="mb-8">
+            <SectionHeading title={copy.plantPalette} eyebrow={`${recommendations.length} ${copy.recommendedPlantCount}`} />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {visibleRecommendations.map((rec) => (
+                <div key={rec.id} className="surface-card min-h-32 p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/10 text-app-primary">
+                      <IconGlyph name="leaf" className="h-4 w-4" />
+                    </span>
+                    <span className="rounded-full border border-app-primary/20 bg-app-primary/[0.12] px-2 py-1 text-xs font-semibold text-app-primary">
+                      {Math.round(rec.matchScore)}%
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-app-text">{plantDisplayName(rec)}</p>
+                  <p className="mt-1 truncate text-xs italic text-app-muted">{rec.plant.scientificName}</p>
+                  <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-semibold text-app-muted">
+                    <span className="rounded-full bg-white/10 px-2 py-1">{valueLabel(rec.plant.waterNeeds)} {t.values.water}</span>
+                    <span className="rounded-full bg-white/10 px-2 py-1">{valueLabel(rec.plant.sunNeeds)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {previewVersions.length > 1 && (
+            <div className="mb-8">
+              <SectionHeading title={t.preview.versionTimeline} eyebrow={copy.versions} compact />
+              <VersionTimeline versions={previewVersions} onSelect={() => undefined} />
+            </div>
+          )}
+
+          <div className="bottom-action-bar">
+            <button onClick={handleStartOver} className="btn-ghost">
+              <IconGlyph name="refresh" />
+              {t.common.startOver}
+            </button>
+            <div className="flex items-center gap-3">
+              {saveStatus !== 'idle' && (
+                <p className={`hidden text-sm font-semibold sm:block ${saveStatus === 'saved' ? 'text-app-primary' : saveStatus === 'error' || saveStatus === 'unavailable' ? 'text-red-100' : 'text-app-muted'}`}>
+                  {saveStatus === 'saved' ? copy.saved : saveStatus === 'unavailable' ? copy.saveUnavailable : saveStatus === 'error' ? copy.saveFailed : 'Saving...'}
+                </p>
+              )}
+              <button onClick={handleSavePlan} className="btn-secondary" disabled={saveStatus === 'saving'}>
+                <IconGlyph name="file" />
+                {copy.savePlan}
+              </button>
+            </div>
           </div>
-        )}
-
-        <div className="text-center mt-8 mb-16">
-          <button onClick={handleStartOver}
-            className="inline-flex items-center gap-2 px-8 py-4 bg-garden-600 text-white font-semibold rounded-xl hover:bg-garden-700 transition-colors shadow-lg shadow-garden-200">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
-            {t.common.startOver}
-          </button>
-          <p className="text-xs text-gray-400 mt-3">{t.summary.startFresh}</p>
         </div>
       </main>
     </>
+  );
+}
+
+function SummaryPill({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.08] px-3 text-sm font-semibold text-app-muted backdrop-blur-xl">
+      <span className="text-app-primary">{label}</span>
+      <span className="text-app-text">{value}</span>
+    </span>
+  );
+}
+
+function MetricBlock({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-white/[0.10] bg-white/[0.06] p-3">
+      <p className="text-xs font-semibold text-app-muted">{label}</p>
+      <p className="mt-1 truncate text-sm font-semibold text-app-text">{value}</p>
+    </div>
+  );
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  compact = false,
+}: {
+  eyebrow: string;
+  title: string;
+  compact?: boolean;
+}) {
+  return (
+    <div className={compact ? 'mb-3' : 'mb-4'}>
+      <p className="text-sm font-semibold text-app-primary">{eyebrow}</p>
+      <h2 className={`${compact ? 'text-xl' : 'text-2xl sm:text-3xl'} mt-1 font-semibold leading-tight text-app-text`}>
+        {title}
+      </h2>
+    </div>
   );
 }

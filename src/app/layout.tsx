@@ -8,6 +8,12 @@ export const metadata: Metadata = {
     'Upload a photo of your garden and get AI-powered plant identification and planting suggestions for your California garden.',
 };
 
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -17,7 +23,7 @@ export default function RootLayout({
     <html lang="en" className="font-sans">
       <body>
         <I18nProvider>
-          <div className="min-h-screen bg-gray-50">
+          <div className="min-h-dvh bg-app-bg text-app-text">
             {children}
           </div>
         </I18nProvider>

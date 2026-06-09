@@ -1,5 +1,9 @@
 'use client';
 
+import Image from 'next/image';
+import { IconGlyph } from '@/components/EditorialUI';
+import { PlantMatchMeter } from '@/components/GardenStudioVisuals';
+import { useT } from '@/lib/i18n';
 import type { IdentifiedPlant, PlantRecommendation } from '@/types';
 
 interface PlantCardProps {
@@ -17,37 +21,60 @@ export default function PlantCard({
   onToggle,
   type = 'identification',
 }: PlantCardProps) {
+  const t = useT();
   const score = 'score' in plant ? plant.score : undefined;
   const commonName = plant.commonName;
   const chineseName = 'chineseName' in plant ? plant.chineseName : undefined;
   const scientificName = plant.scientificName;
+  const valueLabel = (value: string) => {
+    const labels: Record<string, string> = {
+      low: t.values.low,
+      medium: t.values.medium,
+      high: t.values.high,
+      'not-sure': t.values.notSure,
+      full: t.values.full,
+      partial: t.values.partial,
+      border: t.values.border,
+      container: t.values.container,
+      'focal-point': t.values.focalPoint,
+      fragrance: t.values.fragrance,
+      groundcover: t.values.groundcover,
+      hedge: t.values.hedge,
+      pollinator: t.values.pollinator,
+      privacy: t.values.privacy,
+      shade: t.values.shade,
+      structure: t.values.structure,
+    };
+    return labels[value] || value;
+  };
 
   return (
     <div
       className={`
-        relative flex items-start gap-4 p-4 rounded-xl border transition-all duration-200
+        surface-card relative flex items-start gap-4 overflow-hidden p-4 transition-colors duration-200 hover:border-app-primary/[0.45] hover:bg-white/10
         ${
           selected
-            ? 'border-garden-500 bg-garden-50 ring-1 ring-garden-500'
+            ? 'border-app-primary bg-app-primary/[0.12] ring-2 ring-app-primary/20'
             : selected === false
-            ? 'border-gray-200 bg-white opacity-60'
-            : 'border-gray-200 bg-white hover:shadow-md'
+            ? 'opacity-70'
+            : 'hover:border-app-primary/40'
         }
       `}
     >
+      {selected && <div className="absolute inset-y-0 left-0 w-1 bg-app-primary" />}
       {/* Plant image placeholder */}
-      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg bg-gradient-to-br from-garden-100 to-emerald-100 flex-shrink-0 flex items-center justify-center overflow-hidden">
+      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:h-20 sm:w-20">
         {plant.imageUrl ? (
-          <img
+          <Image
             src={plant.imageUrl}
             alt={commonName}
+            width={80}
+            height={80}
+            unoptimized
             className="w-full h-full object-cover"
           />
         ) : (
-          <svg className="w-8 h-8 text-garden-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M12 2v10m0 0c-4 0-7 3-7 7h14c0-4-3-7-7-7z" />
-            <path d="M8 12c0-4 4-7 4-7s4 3 4 7" />
-          </svg>
+          <IconGlyph name="leaf" className="h-8 w-8 text-garden-600" />
         )}
       </div>
 
@@ -55,32 +82,36 @@ export default function PlantCard({
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h4 className="font-semibold text-gray-900 truncate">
+            <h4 className="truncate font-semibold text-app-text">
               {commonName}
             </h4>
             {chineseName && (
-              <p className="text-sm text-gray-500">{chineseName}</p>
+              <p className="text-sm text-app-muted">{chineseName}</p>
             )}
-            <p className="text-xs text-gray-400 italic">{scientificName}</p>
+            <p className="text-xs italic text-app-muted">{scientificName}</p>
           </div>
           {showScore && score !== undefined && (
-            <span
-              className={`
-                flex-shrink-0 text-xs font-semibold px-2 py-1 rounded-full
-                ${score >= 0.7 ? 'bg-green-100 text-green-700' : ''}
-                ${score >= 0.4 && score < 0.7 ? 'bg-yellow-100 text-yellow-700' : ''}
-                ${score < 0.4 ? 'bg-gray-100 text-gray-500' : ''}
-              `}
-            >
-              {Math.round(score * 100)}%
-            </span>
+            <PlantMatchMeter score={score} />
           )}
         </div>
 
         {type === 'recommendation' && 'careTips' in plant && plant.careTips && (
-          <p className="text-xs text-gray-500 mt-1 line-clamp-2">
+          <p className="mt-1 line-clamp-2 text-sm text-app-muted">
             {plant.careTips}
           </p>
+        )}
+        {type === 'recommendation' && 'waterNeeds' in plant && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <span className="rounded-full bg-cyan-200/[0.15] px-2 py-1 text-[11px] font-bold text-cyan-100">{valueLabel(plant.waterNeeds)} {t.values.water}</span>
+            <span className="rounded-full bg-amber-200/[0.15] px-2 py-1 text-[11px] font-bold text-amber-100">{valueLabel(plant.sunNeeds)} {t.values.sun}</span>
+            <span className="rounded-full bg-fuchsia-200/[0.15] px-2 py-1 text-[11px] font-bold text-fuchsia-100">{plant.height}</span>
+            {plant.evergreen && (
+              <span className="rounded-full bg-app-primary/[0.15] px-2 py-1 text-[11px] font-bold text-app-primary">{t.values.evergreen}</span>
+            )}
+            {plant.useCases?.slice(0, 2).map((useCase) => (
+              <span key={useCase} className="rounded-full bg-app-border/10 px-2 py-1 text-[11px] font-bold text-app-muted">{valueLabel(useCase)}</span>
+            ))}
+          </div>
         )}
       </div>
 
@@ -88,19 +119,19 @@ export default function PlantCard({
       {onToggle && selected !== undefined && (
         <button
           onClick={onToggle}
+          aria-pressed={selected}
+          aria-label={`${selected ? 'Deselect' : 'Select'} ${commonName}`}
           className={`
-            flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all
+            flex min-h-11 min-w-11 flex-shrink-0 items-center justify-center rounded-full border-2 transition-all duration-200 active:scale-95
             ${
               selected
-                ? 'bg-garden-500 border-garden-500 text-white'
-                : 'border-gray-300 hover:border-garden-400'
+                ? 'border-app-primary bg-app-primary text-app-primary-contrast'
+                : 'border-app-border/25 text-app-muted hover:border-app-primary'
             }
           `}
         >
           {selected && (
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-              <path d="M5 13l4 4L19 7" />
-            </svg>
+              <IconGlyph name="check" className="h-3.5 w-3.5" />
           )}
         </button>
       )}

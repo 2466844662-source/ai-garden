@@ -3,14 +3,36 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import Header from '@/components/Header';
+import { ActionBar, IconGlyph, PageIntro } from '@/components/EditorialUI';
 import UploadZone from '@/components/UploadZone';
+import { AILensOverlay } from '@/components/GardenStudioVisuals';
 import { useGardenStore } from '@/store/useGardenStore';
 import { useT } from '@/lib/i18n';
 
 export default function UploadPage() {
   const router = useRouter();
-  const { photo, photoPreview, setPhoto, setPhotoPreview, setCurrentStep } = useGardenStore();
+  const {
+    photoPreview,
+    setPhoto,
+    setPhotoPreview,
+    setSceneAnalysis,
+    setIdentifiedPlants,
+    setLocation,
+    setClimateData,
+    setPreferences,
+    setRecommendations,
+    setDesignConcepts,
+    setSelectedConcept,
+    setPreviewImage,
+    setPreviewVersions,
+    setSeasonalPreviewVersions,
+    setSelectedSeason,
+    setPreviewFeedback,
+    setGardenAnalysis,
+    setCurrentStep,
+  } = useGardenStore();
   const [preview, setPreview] = useState<string | null>(photoPreview);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const t = useT();
@@ -20,6 +42,20 @@ export default function UploadPage() {
   const handleFileSelect = (file: File) => {
     setSelectedFile(file);
     setPhoto(URL.createObjectURL(file));
+    setSceneAnalysis(null);
+    setIdentifiedPlants([]);
+    setLocation(null);
+    setClimateData(null);
+    setPreferences(null);
+    setRecommendations([]);
+    setDesignConcepts([]);
+    setSelectedConcept(null);
+    setPreviewImage(null);
+    setPreviewVersions([]);
+    setSeasonalPreviewVersions([]);
+    setSelectedSeason('spring');
+    setPreviewFeedback(null);
+    setGardenAnalysis(null);
     const reader = new FileReader();
     reader.onloadend = () => {
       const result = reader.result as string;
@@ -29,47 +65,62 @@ export default function UploadPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleContinue = () => router.push('/location');
+  const handleContinue = () => router.push('/recognition');
 
   const handleRemove = () => {
     setSelectedFile(null);
     setPreview(null);
     setPhoto(null);
     setPhotoPreview(null);
+    setSceneAnalysis(null);
+    setIdentifiedPlants([]);
+    setLocation(null);
+    setClimateData(null);
+    setPreferences(null);
+    setRecommendations([]);
+    setDesignConcepts([]);
+    setSelectedConcept(null);
+    setPreviewImage(null);
+    setPreviewVersions([]);
+    setSeasonalPreviewVersions([]);
+    setSelectedSeason('spring');
+    setPreviewFeedback(null);
+    setGardenAnalysis(null);
   };
 
   return (
     <>
       <Header />
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8 animate-fade-in">
-        <div className="mb-8">
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{t.upload.title}</h1>
-          <p className="mt-2 text-gray-500">{t.upload.subtitle}</p>
-        </div>
+      <main className="page-shell animate-fade-in">
+        <div className="flow-container">
+        <PageIntro eyebrow="Step 1" title={t.upload.title} copy={t.upload.subtitle} />
         {!preview ? (
           <UploadZone onFileSelect={handleFileSelect} />
         ) : (
           <div className="space-y-4">
-            <div className="relative rounded-2xl overflow-hidden border border-gray-200 bg-white">
-              <img src={preview} alt="Garden preview" className="w-full h-64 sm:h-80 object-cover" />
+            <div className="glass-panel relative overflow-hidden p-2 animate-reveal">
+              <Image src={preview} alt="Garden preview" width={720} height={520} unoptimized className="h-72 w-full rounded-2xl object-cover sm:h-96" />
               <button onClick={handleRemove}
-                className="absolute top-3 right-3 p-2 bg-white/90 backdrop-blur-sm rounded-full shadow-sm hover:bg-white transition-colors">
-                <svg className="w-5 h-5 text-gray-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                aria-label="Remove selected photo"
+                className="icon-button absolute right-5 top-5 bg-app-glass/90 shadow-glass-sm backdrop-blur-md">
+                <IconGlyph name="close" />
               </button>
             </div>
-            <p className="text-sm text-gray-500 text-center">{t.upload.photoReady}</p>
+            <AILensOverlay image={preview} label={t.upload.aiPreview} />
+            <p className="status-success text-center" role="status">{t.upload.photoReady}</p>
           </div>
         )}
-        <div className="flex items-center justify-between mt-8">
-          <Link href="/" className="inline-flex items-center gap-2 text-gray-500 hover:text-gray-700 transition-colors">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+        <ActionBar>
+          <Link href="/" className="btn-ghost">
+            <IconGlyph name="arrow-left" />
             {t.common.back}
           </Link>
           <button onClick={handleContinue} disabled={!preview}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-garden-600 text-white font-semibold rounded-xl hover:bg-garden-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed">
+            className="btn-primary">
             {t.common.continue}
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+            <IconGlyph name="arrow-right" />
           </button>
+        </ActionBar>
         </div>
       </main>
     </>

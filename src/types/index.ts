@@ -41,6 +41,27 @@ export type PlantType = 'shrub' | 'flower' | 'herb' | 'succulent' | 'grass' | 't
 export type WaterNeeds = 'low' | 'medium' | 'high';
 export type SunNeeds = 'full' | 'partial' | 'shade';
 export type MaintenanceLevel = 'low' | 'medium' | 'high';
+export type PlantTolerance = 'low' | 'medium' | 'high';
+export type PlantStyleTag = 'cottage' | 'modern' | 'mediterranean' | 'native' | 'wild' | 'formal';
+export type LayoutRole = 'background' | 'main' | 'mid' | 'groundcover' | 'edge' | 'focal';
+export type PlantUseCase =
+  | 'border'
+  | 'container'
+  | 'focal-point'
+  | 'fragrance'
+  | 'groundcover'
+  | 'hedge'
+  | 'pollinator'
+  | 'privacy'
+  | 'shade'
+  | 'structure';
+
+export interface SeasonalInterest {
+  spring: string;
+  summer: string;
+  fall: string;
+  winter: string;
+}
 
 export interface Plant {
   id: string;
@@ -56,6 +77,20 @@ export interface Plant {
   height: string;
   maintenance: MaintenanceLevel;
   companionPlants: string[];
+  seasonalInterest?: SeasonalInterest;
+  bestMonths?: number[];
+  evergreen?: boolean;
+  heatTolerance?: PlantTolerance;
+  frostTolerance?: PlantTolerance;
+  styleTags?: PlantStyleTag[];
+  useCases?: PlantUseCase[];
+  imagePromptHint?: string;
+  layoutRole?: LayoutRole;
+  spacingCm?: [number, number];
+  matureSpreadCm?: [number, number];
+  boardLabelColor?: string;
+  displayNameZh?: string;
+  displayNameEn?: string;
   description: string;
   careTips: string;
   imageUrl?: string;
@@ -66,6 +101,160 @@ export interface PlantRecommendation {
   plant: Plant;
   reason: string;
   matchScore: number;
+}
+
+// ===== Scene & Design Flow =====
+export interface SceneAnalysis {
+  spaceType: 'yard' | 'balcony' | 'patio' | 'flower-bed';
+  lightLevel: SunNeeds;
+  existingFeatures: string[];
+  designNotes: string;
+}
+
+export interface PreferenceAnswers {
+  purpose: string;
+  style: string;
+  maintenance: MaintenanceLevel | 'not-sure';
+  budget: 'low' | 'medium' | 'high' | 'not-sure';
+  colors: string[];
+  plantMood: string[];
+  avoid: string[];
+  extraNotes: string;
+}
+
+export interface DesignConcept {
+  id: string;
+  name: string;
+  description: string;
+  style: string;
+  maintenance: string;
+  waterUse: string;
+  palette: string[];
+  plantIds: string[];
+  selected: boolean;
+}
+
+export type PreviewRating = 'love' | 'okay' | 'revise';
+export type Season = 'spring' | 'summer' | 'fall' | 'winter';
+
+export interface PreviewFeedback {
+  rating: PreviewRating;
+  reasons: string[];
+  notes: string;
+}
+
+export interface PreviewVersion {
+  id: string;
+  imageUrl: string;
+  prompt: string;
+  feedback?: PreviewFeedback;
+  sourceType?: GardenPreviewSourceType;
+  createdAt: string;
+}
+
+export interface SeasonalPreviewVersion extends PreviewVersion {
+  season: Season;
+}
+
+export interface BoardPlantPlacement {
+  code: string;
+  plantId: string;
+  x: number;
+  y: number;
+  labelX: number;
+  labelY: number;
+  role: LayoutRole;
+  spacingCm: [number, number];
+  matureSpreadCm: [number, number];
+  labelColor: string;
+}
+
+export interface PlantPlacement {
+  code: string;
+  plantId: string;
+  label: string;
+  x: number;
+  y: number;
+  labelX: number;
+  labelY: number;
+  layer: LayoutRole;
+  quantity: number;
+  spacingCm: [number, number];
+  reason: string;
+}
+
+export interface PlantingAdvice {
+  title: string;
+  description: string;
+}
+
+export interface CareScheduleItem {
+  period: string;
+  tasks: string[];
+}
+
+export interface GardenAnalysis {
+  provider: 'local' | 'zhipu';
+  configured: boolean;
+  sceneSummary: string;
+  designStrategy: string;
+  placements: PlantPlacement[];
+  plantingSteps: PlantingAdvice[];
+  careSchedule: CareScheduleItem[];
+  warnings: string[];
+  generatedAt: string;
+}
+
+export interface GardenDesignBoard {
+  placements: BoardPlantPlacement[];
+  keyPoints: string[];
+  tips: string[];
+}
+
+export interface GardenPreviewUserContext {
+  id?: string;
+  email?: string;
+}
+
+export interface GardenPreviewRequest {
+  user?: GardenPreviewUserContext | null;
+  photoPreview?: string | null;
+  location: LocationData | null;
+  climateData: ClimateData | null;
+  sceneAnalysis: SceneAnalysis | null;
+  preferences: PreferenceAnswers | null;
+  selectedConcept: DesignConcept | null;
+  identifiedPlants: IdentifiedPlant[];
+  recommendations: PlantRecommendation[];
+  feedback?: PreviewFeedback | null;
+  season?: Season;
+}
+
+export interface GardenAnalysisRequest {
+  photoPreview?: string | null;
+  location: LocationData | null;
+  climateData: ClimateData | null;
+  sceneAnalysis: SceneAnalysis | null;
+  preferences: PreferenceAnswers | null;
+  selectedConcept: DesignConcept | null;
+  identifiedPlants: IdentifiedPlant[];
+  recommendations: PlantRecommendation[];
+}
+
+export interface GardenAnalysisResponse {
+  analysis: GardenAnalysis;
+  configured: boolean;
+  error?: string;
+}
+
+export type GardenPreviewSourceType = 'image-edit' | 'text-to-image' | 'placeholder';
+
+export interface GardenPreviewResponse {
+  imageBase64: string | null;
+  prompt: string;
+  configured: boolean;
+  sourceType: GardenPreviewSourceType;
+  error?: string;
 }
 
 // ===== Color Palette =====
@@ -91,20 +280,40 @@ export interface GardenStore {
   photoPreview: string | null;
   location: LocationData | null;
   climateData: ClimateData | null;
+  sceneAnalysis: SceneAnalysis | null;
+  preferences: PreferenceAnswers | null;
   identifiedPlants: IdentifiedPlant[];
   recommendations: PlantRecommendation[];
+  designConcepts: DesignConcept[];
+  selectedConcept: DesignConcept | null;
   previewImage: string | null;
+  previewVersions: PreviewVersion[];
+  seasonalPreviewVersions: SeasonalPreviewVersion[];
+  selectedSeason: Season;
+  previewFeedback: PreviewFeedback | null;
+  gardenAnalysis: GardenAnalysis | null;
   currentStep: number;
 
   // Actions
   setPhoto: (photo: string | null) => void;
   setPhotoPreview: (preview: string | null) => void;
-  setLocation: (location: LocationData) => void;
-  setClimateData: (data: ClimateData) => void;
+  setLocation: (location: LocationData | null) => void;
+  setClimateData: (data: ClimateData | null) => void;
+  setSceneAnalysis: (analysis: SceneAnalysis | null) => void;
+  setPreferences: (preferences: PreferenceAnswers | null) => void;
   setIdentifiedPlants: (plants: IdentifiedPlant[]) => void;
   togglePlantSelection: (plantId: string) => void;
   setRecommendations: (recs: PlantRecommendation[]) => void;
+  setDesignConcepts: (concepts: DesignConcept[]) => void;
+  setSelectedConcept: (concept: DesignConcept | null) => void;
   setPreviewImage: (image: string | null) => void;
+  setPreviewVersions: (versions: PreviewVersion[]) => void;
+  addPreviewVersion: (version: PreviewVersion) => void;
+  setSeasonalPreviewVersions: (versions: SeasonalPreviewVersion[]) => void;
+  addSeasonalPreviewVersion: (version: SeasonalPreviewVersion) => void;
+  setSelectedSeason: (season: Season) => void;
+  setPreviewFeedback: (feedback: PreviewFeedback | null) => void;
+  setGardenAnalysis: (analysis: GardenAnalysis | null) => void;
   setCurrentStep: (step: number) => void;
   reset: () => void;
 }

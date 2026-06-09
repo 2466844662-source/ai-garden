@@ -1,4 +1,31 @@
-import type { Plant, ClimateData, PlantRecommendation } from '@/types';
+import type {
+  Plant,
+  ClimateData,
+  LayoutRole,
+  PlantRecommendation,
+  PlantStyleTag,
+  PlantUseCase,
+  PreferenceAnswers,
+  Season,
+  SeasonalInterest,
+} from '@/types';
+
+type PlantDatabaseEntry = Plant & {
+  seasonalInterest: SeasonalInterest;
+  bestMonths: number[];
+  evergreen: boolean;
+  heatTolerance: 'low' | 'medium' | 'high';
+  frostTolerance: 'low' | 'medium' | 'high';
+  styleTags: PlantStyleTag[];
+  useCases: PlantUseCase[];
+  imagePromptHint: string;
+  layoutRole: LayoutRole;
+  spacingCm: [number, number];
+  matureSpreadCm: [number, number];
+  boardLabelColor: string;
+  displayNameZh: string;
+  displayNameEn: string;
+};
 
 export const californiaPlants: Plant[] = [
   // === Shrubs ===
@@ -385,6 +412,164 @@ export const californiaPlants: Plant[] = [
 
 // ===== Helper Functions =====
 
+const bloomMonthMap: Record<string, number[]> = {
+  Spring: [3, 4, 5],
+  Summer: [6, 7, 8],
+  Fall: [9, 10, 11],
+  Winter: [12, 1, 2],
+};
+
+const typeUseCases: Record<Plant['type'], PlantUseCase[]> = {
+  shrub: ['structure', 'border', 'privacy'],
+  flower: ['border', 'pollinator'],
+  herb: ['fragrance', 'border', 'container'],
+  succulent: ['container', 'focal-point', 'structure'],
+  grass: ['structure', 'border'],
+  tree: ['focal-point', 'shade', 'structure'],
+};
+
+const typeStyleTags: Record<Plant['type'], PlantStyleTag[]> = {
+  shrub: ['mediterranean', 'formal', 'native'],
+  flower: ['cottage', 'wild', 'native'],
+  herb: ['mediterranean', 'cottage'],
+  succulent: ['modern', 'mediterranean'],
+  grass: ['modern', 'wild', 'native'],
+  tree: ['mediterranean', 'formal'],
+};
+
+const roleLabelColors: Record<LayoutRole, string> = {
+  background: '#2f6f3e',
+  main: '#f3cf32',
+  mid: '#d884a6',
+  groundcover: '#f8fafc',
+  edge: '#8b5cf6',
+  focal: '#65a30d',
+};
+
+function unique<T>(values: T[]): T[] {
+  return Array.from(new Set(values));
+}
+
+function monthListForBloomSeasons(seasons: string[]): number[] {
+  const months = seasons.flatMap((season) => bloomMonthMap[season] || []);
+  return unique(months).sort((a, b) => a - b);
+}
+
+function inferEvergreen(plant: Plant): boolean {
+  if (plant.evergreen !== undefined) return plant.evergreen;
+  if (plant.type === 'flower') return false;
+  if (plant.type === 'tree') return plant.id === 'olive';
+  return true;
+}
+
+function inferHeatTolerance(plant: Plant): 'low' | 'medium' | 'high' {
+  if (plant.heatTolerance) return plant.heatTolerance;
+  if (plant.waterNeeds === 'low' || plant.climateZone.includes('Desert') || plant.climateZone.includes('Inland')) return 'high';
+  if (plant.waterNeeds === 'medium') return 'medium';
+  return 'low';
+}
+
+function inferFrostTolerance(plant: Plant): 'low' | 'medium' | 'high' {
+  if (plant.frostTolerance) return plant.frostTolerance;
+  if (plant.climateZone.includes('Coastal') && !plant.climateZone.includes('Inland')) return 'low';
+  if (plant.type === 'succulent') return 'low';
+  if (plant.type === 'grass' || plant.type === 'shrub') return 'medium';
+  return 'medium';
+}
+
+function inferStyleTags(plant: Plant): PlantStyleTag[] {
+  if (plant.styleTags?.length) return plant.styleTags;
+  const tags = [...typeStyleTags[plant.type]];
+  if (plant.climateZone.includes('Mediterranean')) tags.push('mediterranean');
+  if (plant.id.includes('california') || plant.scientificName.toLowerCase().includes('californ')) tags.push('native');
+  if (plant.type === 'grass') tags.push('modern');
+  return unique(tags);
+}
+
+function inferUseCases(plant: Plant): PlantUseCase[] {
+  if (plant.useCases?.length) return plant.useCases;
+  const uses = [...typeUseCases[plant.type]];
+  if (plant.height.includes('in')) uses.push('groundcover');
+  if (plant.color.length > 0 && plant.type !== 'tree') uses.push('pollinator');
+  return unique(uses);
+}
+
+function inferLayoutRole(plant: Plant): LayoutRole {
+  if (plant.layoutRole) return plant.layoutRole;
+  if (plant.type === 'tree' || plant.type === 'succulent') return 'focal';
+  if (plant.type === 'shrub') return plant.height.includes('10') || plant.height.includes('15') ? 'background' : 'mid';
+  if (plant.type === 'grass') return 'edge';
+  if (plant.height.includes('in')) return 'groundcover';
+  if (plant.type === 'flower') return plant.bloomSeason.length > 1 ? 'main' : 'mid';
+  return 'mid';
+}
+
+function inferSpacingCm(plant: Plant): [number, number] {
+  if (plant.spacingCm) return plant.spacingCm;
+  const role = inferLayoutRole(plant);
+  if (role === 'background' || plant.type === 'tree') return [80, 120];
+  if (role === 'focal') return [70, 100];
+  if (role === 'groundcover') return [20, 35];
+  if (role === 'edge') return [40, 60];
+  return [45, 70];
+}
+
+function inferMatureSpreadCm(plant: Plant): [number, number] {
+  if (plant.matureSpreadCm) return plant.matureSpreadCm;
+  const spacing = inferSpacingCm(plant);
+  return [Math.max(20, spacing[0] - 10), Math.max(spacing[1], spacing[0])];
+}
+
+function buildSeasonalInterest(plant: Plant): SeasonalInterest {
+  if (plant.seasonalInterest) return plant.seasonalInterest;
+  const bloom = (season: string) => plant.bloomSeason.includes(season);
+  const evergreen = inferEvergreen(plant);
+  const bloomColors = plant.color.join(', ');
+  const form = `${plant.height} ${plant.type}`;
+
+  return {
+    spring: bloom('Spring')
+      ? `Spring bloom in ${bloomColors} with fresh ${plant.type} growth.`
+      : `Fresh green growth and renewed ${form} structure.`,
+    summer: bloom('Summer')
+      ? `Summer color in ${bloomColors}, with mature foliage and strong garden presence.`
+      : inferHeatTolerance(plant) === 'high'
+      ? `Heat-resilient foliage and steady ${form} structure through summer.`
+      : `Mature foliage with softer summer texture.`,
+    fall: bloom('Fall')
+      ? `Late-season flowers in ${bloomColors} with seed heads and warm garden texture.`
+      : `Post-bloom texture, seed heads, and visible planting structure.`,
+    winter: evergreen
+      ? `Evergreen structure keeps the garden composed in winter.`
+      : `Dormant winter form with branches and quiet low-care structure.`,
+  };
+}
+
+export function enrichPlant(plant: Plant): PlantDatabaseEntry {
+  const layoutRole = inferLayoutRole(plant);
+  return {
+    ...plant,
+    seasonalInterest: buildSeasonalInterest(plant),
+    bestMonths: plant.bestMonths?.length ? plant.bestMonths : monthListForBloomSeasons(plant.bloomSeason),
+    evergreen: inferEvergreen(plant),
+    heatTolerance: inferHeatTolerance(plant),
+    frostTolerance: inferFrostTolerance(plant),
+    styleTags: inferStyleTags(plant),
+    useCases: inferUseCases(plant),
+    layoutRole,
+    spacingCm: inferSpacingCm(plant),
+    matureSpreadCm: inferMatureSpreadCm(plant),
+    boardLabelColor: plant.boardLabelColor || roleLabelColors[layoutRole],
+    displayNameZh: plant.displayNameZh || plant.chineseName || plant.commonName,
+    displayNameEn: plant.displayNameEn || plant.commonName,
+    imagePromptHint:
+      plant.imagePromptHint ||
+      `${plant.height} ${plant.commonName} ${plant.type}, ${plant.color.join('/')} seasonal color, ${plant.waterNeeds}-water planting`,
+  };
+}
+
+export const californiaPlantDatabase: PlantDatabaseEntry[] = californiaPlants.map(enrichPlant);
+
 export function getClimateZoneLabel(climateData: ClimateData): string {
   const avgTemp = climateData.avgTemp;
   if (avgTemp > 75) return 'Warm Inland';
@@ -395,21 +580,21 @@ export function getClimateZoneLabel(climateData: ClimateData): string {
 
 export function getRecommendedPlants(climateData: ClimateData): Plant[] {
   const zone = getClimateZoneLabel(climateData);
-  return californiaPlants.filter((p) =>
+  return californiaPlantDatabase.filter((p) =>
     p.climateZone.some((z) => zone.includes(z) || z.includes(zone.split(' ')[0]))
   );
 }
 
 export function getCompanionPlants(plantId: string): Plant[] {
-  const plant = californiaPlants.find((p) => p.id === plantId);
+  const plant = californiaPlantDatabase.find((p) => p.id === plantId);
   if (!plant) return [];
   return plant.companionPlants
-    .map((id) => californiaPlants.find((p) => p.id === id))
-    .filter((p): p is Plant => p !== undefined);
+    .map((id) => californiaPlantDatabase.find((p) => p.id === id))
+    .filter((p): p is PlantDatabaseEntry => p !== undefined);
 }
 
 export function filterPlantsByConditions(conditions: Partial<Plant>): Plant[] {
-  return californiaPlants.filter((plant) => {
+  return californiaPlantDatabase.filter((plant) => {
     for (const [key, value] of Object.entries(conditions)) {
       if (value === undefined) continue;
       const plantValue = (plant as any)[key];
@@ -426,42 +611,64 @@ export function filterPlantsByConditions(conditions: Partial<Plant>): Plant[] {
 
 export function generateRecommendations(
   climateData: ClimateData,
-  selectedPlants: string[]
+  selectedPlants: string[],
+  preferences?: PreferenceAnswers | null
 ): PlantRecommendation[] {
   const recommended = getRecommendedPlants(climateData);
+  const preferredColors = preferences?.colors || [];
+  const preferredStyle = preferences?.style.toLowerCase() || '';
+  const preferredMaintenance = preferences?.maintenance;
 
   // Score each plant by how well it matches the climate
   const scored = recommended.map((plant) => {
+    const enriched = enrichPlant(plant);
     const zone = getClimateZoneLabel(climateData);
-    const zoneMatch = plant.climateZone.some(
+    const zoneMatch = enriched.climateZone.some(
       (z) => zone.includes(z) || z.includes(zone.split(' ')[0])
     );
-    const waterMatch = plant.waterNeeds === 'low' && (zone.includes('Inland') || zone.includes('Desert'));
-    const sunMatch = plant.sunNeeds === 'full';
+    const waterMatch = enriched.waterNeeds === 'low' && (zone.includes('Inland') || zone.includes('Desert'));
+    const sunMatch = enriched.sunNeeds === 'full';
+    const colorMatch = preferredColors.some((color) => enriched.color.includes(color));
+    const styleMatch = enriched.styleTags.some((tag) => preferredStyle.includes(tag));
+    const maintenanceMatch = preferredMaintenance && preferredMaintenance !== 'not-sure'
+      ? enriched.maintenance === preferredMaintenance
+      : enriched.maintenance === 'low';
 
     let matchScore = 0;
     if (zoneMatch) matchScore += 40;
     if (waterMatch) matchScore += 30;
     if (sunMatch) matchScore += 20;
+    if (colorMatch) matchScore += 12;
+    if (styleMatch) matchScore += 14;
+    if (maintenanceMatch) matchScore += 10;
+    if (enriched.evergreen) matchScore += 4;
+    if (enriched.bestMonths.length >= 3) matchScore += 4;
 
     // Bonus for companion compatibility with selected plants
     if (selectedPlants.length > 0) {
-      const companions = plant.companionPlants;
+      const companions = enriched.companionPlants;
       const hasMatch = selectedPlants.some((selected) => companions.includes(selected));
       if (hasMatch) matchScore += 10;
     }
 
-    const reason = generateReason(plant, zone);
+    const reason = generateReason(enriched, zone, preferences);
 
-    return { id: plant.id, plant, reason, matchScore };
+    return { id: enriched.id, plant: enriched, reason, matchScore };
   });
 
   return scored.sort((a, b) => b.matchScore - a.matchScore).slice(0, 8);
 }
 
-function generateReason(plant: Plant, zone: string): string {
+function generateReason(plant: PlantDatabaseEntry, zone: string, preferences?: PreferenceAnswers | null): string {
+  const style = preferences?.style ? ` Fits the ${preferences.style.toLowerCase()} direction.` : '';
+  const season = plant.seasonalInterest.spring.split('.')[0];
   if (plant.waterNeeds === 'low') {
-    return `Drought-tolerant ${plant.type} that thrives in ${zone} climates. ${plant.description.split('.')[0]}.`;
+    return `Drought-tolerant ${plant.type} that thrives in ${zone} climates. ${season}.${style}`;
   }
-  return `Well-suited for ${zone} gardens. ${plant.description.split('.')[0]}.`;
+  return `Well-suited for ${zone} gardens. ${season}.${style}`;
+}
+
+export function getPlantSeasonalPrompt(plant: Plant, season: Season): string {
+  const enriched = enrichPlant(plant);
+  return `${enriched.commonName}: ${enriched.seasonalInterest[season]} Visual cue: ${enriched.imagePromptHint}.`;
 }
