@@ -30,6 +30,9 @@ const zhPreferenceLabels: Record<string, string> = {
   'Modern minimal garden': '现代极简花园',
   'Mediterranean courtyard': '地中海庭院',
   'Wild native meadow': '野趣本土草甸',
+  replace: '重新设计',
+  'keep-mature': '保留成熟植物',
+  'keep-marked': '保留指定区域',
   'soft texture': '柔和质感',
   'seasonal flowers': '季节花朵',
   'fragrant herbs': '芳香草本',
@@ -577,6 +580,7 @@ export function useAnswerPreview(answers?: DraftPreferenceAnswers | null) {
       answers.purpose ? getLocalizedValue(answers.purpose, t, lang) : '',
       answers.style ? getLocalizedValue(answers.style, t, lang) : '',
       answers.budget ? getLocalizedBudget(answers.budget, t, lang) : '',
+      answers.preserveExisting ? getLocalizedValue(answers.preserveExisting, t, lang) : '',
       ...(answers.plantMood || []).slice(0, 2).map((mood) => getLocalizedValue(mood, t, lang)),
     ].filter(Boolean);
   }, [answers, lang, t]);

@@ -162,12 +162,15 @@ function buildAnalysisPrompt(brief: GardenAnalysisRequest) {
 
   return [
     'You are a practical residential garden designer. Return JSON only, no markdown.',
+    'Do not identify individual existing plants. Focus on garden space, hardscape, sun exposure, planting zones, and where new plants should go.',
     'Use only plantId values from the candidate plant list for placements.',
     'Coordinates must be percentages from 0 to 100 for a top-down planting map: house/back at the top, path/front at the bottom.',
     'Keep homepage images clean; labels and explanations are only for later planting instructions.',
     `Location: ${location}. Climate: ${climate}.`,
     `User preferences: ${JSON.stringify(brief.preferences || {})}.`,
-    `Existing selected plants: ${JSON.stringify(brief.identifiedPlants.filter((plant) => plant.selected))}.`,
+    brief.identifiedPlants.some((plant) => plant.selected)
+      ? `Optional user-selected existing plants to preserve: ${JSON.stringify(brief.identifiedPlants.filter((plant) => plant.selected))}.`
+      : 'No plant identification was requested for this design pass.',
     `Previous scene notes: ${JSON.stringify(brief.sceneAnalysis || {})}.`,
     `Candidate plants: ${JSON.stringify(candidates)}.`,
     'Return this exact shape: {"sceneSummary":"string","designStrategy":"string","placements":[{"code":"A","plantId":"candidate-id","label":"short label","x":50,"y":50,"labelX":50,"labelY":45,"layer":"background|main|mid|groundcover|edge|focal","quantity":3,"spacingCm":[35,45],"reason":"short Chinese reason"}],"plantingSteps":[{"title":"string","description":"string"}],"careSchedule":[{"period":"string","tasks":["string"]}],"warnings":["string"]}.',

@@ -12,6 +12,7 @@ export const defaultPreferences: PreferenceAnswers = {
   style: 'Natural cottage garden',
   maintenance: 'low',
   budget: 'medium',
+  preserveExisting: 'replace',
   colors: ['green', 'purple', 'white'],
   plantMood: ['soft texture', 'seasonal flowers'],
   avoid: ['high-maintenance plants'],
@@ -42,6 +43,12 @@ export const preferenceQuestions = [
     title: 'What budget level should the design target?',
     helper: 'The first version can stay approximate.',
     options: ['low', 'medium', 'high', 'not-sure'],
+  },
+  {
+    id: 'preserveExisting',
+    title: 'Should the design preserve existing plants?',
+    helper: 'Use this instead of plant identification for the first design pass.',
+    options: ['replace', 'keep-mature', 'keep-marked'],
   },
   {
     id: 'colors',
@@ -82,7 +89,11 @@ export function createDesignConcepts(
     .slice(0, 5)
     .map((rec) => rec.plant.id);
   const existingNames = selectedPlants.filter((plant) => plant.selected).map((plant) => plant.commonName);
-  const selectedContext = existingNames.length ? `Works around existing ${existingNames.join(', ')}.` : 'Builds a fresh planting layer.';
+  const selectedContext = existingNames.length
+    ? `Works around existing ${existingNames.join(', ')}.`
+    : preferences.preserveExisting === 'replace'
+      ? 'Treats the space as a fresh redesign with new planting.'
+      : 'Preserves healthy existing structure where practical.';
 
   return [
     {

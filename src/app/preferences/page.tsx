@@ -43,7 +43,7 @@ export default function PreferencesPage() {
   const [extraNotes, setExtraNotes] = useState(preferences?.extraNotes || '');
 
   useEffect(() => {
-    setCurrentStep(5);
+    setCurrentStep(4);
     if (!photo) router.push('/upload');
     else if (!climateData) router.push('/location');
   }, [photo, climateData, router, setCurrentStep]);
@@ -55,6 +55,7 @@ export default function PreferencesPage() {
     style: { title: '哪种风格最接近你的喜好？', helper: '之后可以在效果图反馈里继续调整。' },
     maintenance: { title: '你能接受多少维护工作？', helper: '这会影响植物选择和种植密度。' },
     budget: { title: '设计应该控制在什么预算水平？', helper: '第一版可以先做大致估算。' },
+    preserveExisting: { title: '是否需要保留现有植物？', helper: '前期先不做植物识别，只告诉 AI 保留策略。' },
     colors: { title: '你希望哪些颜色主导植物搭配？', helper: '可以多选，AI 会和绿色植物一起平衡。' },
     plantMood: { title: '你喜欢怎样的植物氛围？', helper: '这会让设计不只是植物名称，而是更有性格。' },
     avoid: { title: '有什么需要避免的吗？', helper: '例如宠物、过敏、维护量或个人喜好。' },
@@ -72,6 +73,9 @@ export default function PreferencesPage() {
     medium: '中',
     high: '高',
     'not-sure': '不确定',
+    replace: '不保留，重新设计',
+    'keep-mature': '尽量保留成熟植物',
+    'keep-marked': '保留我说明的区域',
     green: '绿色',
     purple: '紫色',
     white: '白色',

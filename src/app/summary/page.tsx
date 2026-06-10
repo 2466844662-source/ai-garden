@@ -10,6 +10,7 @@ import { useGardenStore } from '@/store/useGardenStore';
 import { getClimateZoneLabel } from '@/lib/plants';
 import { useLang, useT } from '@/lib/i18n';
 import { createClient } from '@/lib/supabase/client';
+import { uploadGardenAsset } from '@/lib/supabase/storage';
 import type { PlantRecommendation } from '@/types';
 
 const summaryCopy = {
@@ -95,12 +96,12 @@ export default function SummaryPage() {
   const copy = summaryCopy[lang];
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'unavailable'>('idle');
 
-  useEffect(() => { setCurrentStep(8); if (!climateData || identifiedPlants.length === 0) router.push('/'); else if (previewVersions.length === 0 && !previewImage) router.push('/preview'); }, [climateData, identifiedPlants, previewVersions.length, previewImage, router, setCurrentStep]);
+  useEffect(() => { setCurrentStep(7); if (!climateData) router.push('/'); else if (previewVersions.length === 0 && !previewImage) router.push('/preview'); }, [climateData, previewVersions.length, previewImage, router, setCurrentStep]);
   const handleStartOver = () => { reset(); router.push('/'); };
   const stripDataImages = <T,>(value: T): T =>
     JSON.parse(JSON.stringify(value, (_key, item) => (typeof item === 'string' && item.startsWith('data:image') ? '[stored-in-browser]' : item))) as T;
 
-  if (!climateData || identifiedPlants.length === 0) return null;
+  if (!climateData) return null;
   const selectedPlants = identifiedPlants.filter((p) => p.selected);
   const zoneLabel = getClimateZoneLabel(climateData);
   const finalImage = previewVersions[0]?.imageUrl || previewImage;
@@ -126,7 +127,7 @@ export default function SummaryPage() {
   const activeConceptName = conceptText?.name || selectedConcept?.name || t.summary.gardenDesignConcept;
   const activeConceptDescription = conceptText?.description || selectedConcept?.description || t.summary.tailoredPlan;
   const aiProviderLabel = gardenAnalysis?.provider === 'zhipu' ? 'BigModel' : copy.localSource;
-  const safeFinalImage = finalImage?.startsWith('data:image') ? null : finalImage || null;
+  const previewSourceType = previewVersions[0]?.sourceType || null;
   const handleSavePlan = async () => {
     const supabase = createClient();
     if (!supabase || !user) {
@@ -135,32 +136,64 @@ export default function SummaryPage() {
     }
 
     setSaveStatus('saving');
-    const { error } = await supabase.from('garden_plans').insert({
-      user_id: user.id,
-      photo_url: photoPreview?.startsWith('data:image') ? null : photoPreview || null,
-      zip_code: location?.zipCode || null,
-      city_name: location?.cityName || null,
-      climate_zone: zoneLabel,
-      preferences: stripDataImages(preferences || {}),
-      scene_analysis: stripDataImages(gardenAnalysis?.sceneSummary ? { summary: gardenAnalysis.sceneSummary } : {}),
-      design_concept: stripDataImages(selectedConcept || {}),
-      garden_analysis: stripDataImages(gardenAnalysis || {}),
-      planting_placements: stripDataImages(gardenAnalysis?.placements || []),
-      identified_plants: stripDataImages(identifiedPlants),
-      selected_plants: stripDataImages(selectedPlants),
-      plant_recommendations: stripDataImages(recommendations),
-      preview_image_url: safeFinalImage,
-      preview_source_type: previewVersions[0]?.sourceType || null,
-      preview_versions: stripDataImages(previewVersions),
-      seasonal_preview_versions: stripDataImages(seasonalPreviewVersions),
-      generation_status: finalImage ? 'generated' : 'draft',
-      source_metadata: {
-        imageStorage: safeFinalImage ? 'url' : 'browser-only',
-        latestFeedback: previewFeedback,
-      },
-    });
+    try {
+      const savedPhotoRef = await uploadGardenAsset({
+        supabase,
+        userId: user.id,
+        dataUrl: photoPreview,
+        kind: 'original',
+      });
+      const savedPreviewRef = await uploadGardenAsset({
+        supabase,
+        userId: user.id,
+        dataUrl: finalImage,
+        kind: 'preview',
+      });
+      const savedPreviewVersions = previewVersions.map((version, index) => ({
+        ...version,
+        imageUrl:
+          index === 0 && savedPreviewRef
+            ? savedPreviewRef
+            : version.imageUrl.startsWith('data:image')
+              ? '[stored-in-browser]'
+              : version.imageUrl,
+      }));
+      const savedSeasonalVersions = seasonalPreviewVersions.map((version) => ({
+        ...version,
+        imageUrl: version.imageUrl.startsWith('data:image') ? '[stored-in-browser]' : version.imageUrl,
+      }));
 
-    setSaveStatus(error ? 'error' : 'saved');
+      const { error } = await supabase.from('garden_plans').insert([{
+        user_id: user.id,
+        photo_url: savedPhotoRef,
+        location_data: stripDataImages(location || {}),
+        zip_code: location?.zipCode || null,
+        city_name: location?.cityName || null,
+        climate_data: stripDataImages(climateData),
+        climate_zone: zoneLabel,
+        preferences: stripDataImages(preferences || {}),
+        scene_analysis: stripDataImages(gardenAnalysis?.sceneSummary ? { summary: gardenAnalysis.sceneSummary } : {}),
+        design_concept: stripDataImages(selectedConcept || {}),
+        garden_analysis: stripDataImages(gardenAnalysis || {}),
+        planting_placements: stripDataImages(gardenAnalysis?.placements || []),
+        identified_plants: stripDataImages(identifiedPlants),
+        selected_plants: stripDataImages(selectedPlants),
+        plant_recommendations: stripDataImages(recommendations),
+        preview_image_url: savedPreviewRef,
+        preview_source_type: previewSourceType,
+        preview_versions: stripDataImages(savedPreviewVersions),
+        seasonal_preview_versions: stripDataImages(savedSeasonalVersions),
+        generation_status: finalImage ? 'generated' : 'draft',
+        source_metadata: {
+          imageStorage: savedPhotoRef || savedPreviewRef ? 'supabase-storage' : 'url',
+          latestFeedback: previewFeedback,
+        },
+      }]);
+
+      setSaveStatus(error ? 'error' : 'saved');
+    } catch {
+      setSaveStatus('error');
+    }
   };
 
   return (
@@ -232,23 +265,25 @@ export default function SummaryPage() {
                 </div>
               </div>
 
-              <div>
-                <SectionHeading title={copy.currentPlants} eyebrow={`${selectedPlants.length} ${copy.selectedPlantCount}`} compact />
-                <div className="space-y-2">
-                  {selectedPlants.slice(0, 4).map((plant) => (
-                    <div key={plant.id} className="surface-card flex min-h-16 items-center gap-3 px-4 py-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 text-app-primary">
-                        <IconGlyph name="leaf" className="h-5 w-5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-app-text">{plant.commonName}</p>
-                        <p className="truncate text-xs italic text-app-muted">{plant.scientificName}</p>
+              {selectedPlants.length > 0 && (
+                <div>
+                  <SectionHeading title={copy.currentPlants} eyebrow={`${selectedPlants.length} ${copy.selectedPlantCount}`} compact />
+                  <div className="space-y-2">
+                    {selectedPlants.slice(0, 4).map((plant) => (
+                      <div key={plant.id} className="surface-card flex min-h-16 items-center gap-3 px-4 py-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 text-app-primary">
+                          <IconGlyph name="leaf" className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-app-text">{plant.commonName}</p>
+                          <p className="truncate text-xs italic text-app-muted">{plant.scientificName}</p>
+                        </div>
+                        <span className="shrink-0 text-xs font-semibold text-app-primary">{Math.round(plant.score * 100)}%</span>
                       </div>
-                      <span className="shrink-0 text-xs font-semibold text-app-primary">{Math.round(plant.score * 100)}%</span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </section>
 

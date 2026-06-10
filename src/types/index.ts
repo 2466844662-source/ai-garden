@@ -116,6 +116,7 @@ export interface PreferenceAnswers {
   style: string;
   maintenance: MaintenanceLevel | 'not-sure';
   budget: 'low' | 'medium' | 'high' | 'not-sure';
+  preserveExisting: 'replace' | 'keep-mature' | 'keep-marked';
   colors: string[];
   plantMood: string[];
   avoid: string[];

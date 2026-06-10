@@ -5,7 +5,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Garden AI - Design Your Perfect Garden',
   description:
-    'Upload a photo of your garden and get AI-powered plant identification and planting suggestions for your California garden.',
+    'Upload a photo of your garden and get AI-powered planting suggestions, layout guidance, and redesign previews.',
 };
 
 export const viewport = {

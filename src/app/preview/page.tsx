@@ -58,7 +58,7 @@ export default function PreviewPage() {
   ];
 
   useEffect(() => {
-    setCurrentStep(7);
+    setCurrentStep(6);
     if (recommendations.length === 0 || !selectedConcept) router.push('/suggestions');
   }, [recommendations, selectedConcept, router, setCurrentStep]);
 
@@ -239,7 +239,7 @@ export default function PreviewPage() {
       <Header />
       <main className="page-shell animate-fade-in">
         <div className="flow-container">
-        <PageIntro eyebrow="Step 6" title={t.preview.title} copy={t.preview.subtitle} />
+        <PageIntro eyebrow="Step 5" title={t.preview.title} copy={t.preview.subtitle} />
         <div className="mb-6">
           <BriefChips preferences={preferences} />
         </div>

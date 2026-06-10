@@ -45,7 +45,7 @@ export default function SuggestionsPage() {
   const t = useT();
 
   useEffect(() => {
-    setCurrentStep(6);
+    setCurrentStep(5);
     if (!climateData) router.push('/location');
     else if (!preferences) router.push('/preferences');
   }, [climateData, preferences, router, setCurrentStep]);
@@ -172,7 +172,7 @@ export default function SuggestionsPage() {
       <Header />
       <main className="page-shell animate-fade-in">
         <div className="flow-container">
-        <PageIntro eyebrow="Step 5" title={t.suggestions.title} copy={t.suggestions.subtitle} />
+        <PageIntro eyebrow="Step 4" title={t.suggestions.title} copy={t.suggestions.subtitle} />
         <div className="editorial-card mb-6 p-6">
           <p className="text-sm font-semibold text-app-primary">{t.suggestions.yourGardenClimate}</p>
           <p className="mt-1 text-2xl font-semibold text-app-text">{zoneLabel}</p>

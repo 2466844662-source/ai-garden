@@ -11,12 +11,11 @@ import { useT, useLang } from '@/lib/i18n';
 const STEPS = [
   { step: 1, labelEn: 'Welcome', labelZh: '欢迎', path: '/' },
   { step: 2, labelEn: 'Upload', labelZh: '上传', path: '/upload' },
-  { step: 3, labelEn: 'Identify', labelZh: '识别', path: '/recognition' },
-  { step: 4, labelEn: 'Location', labelZh: '位置', path: '/location' },
-  { step: 5, labelEn: 'Preferences', labelZh: '问答', path: '/preferences' },
-  { step: 6, labelEn: 'Suggestions', labelZh: '建议', path: '/suggestions' },
-  { step: 7, labelEn: 'Preview', labelZh: '预览', path: '/preview' },
-  { step: 8, labelEn: 'Summary', labelZh: '总结', path: '/summary' },
+  { step: 3, labelEn: 'Location', labelZh: '位置', path: '/location' },
+  { step: 4, labelEn: 'Preferences', labelZh: '问答', path: '/preferences' },
+  { step: 5, labelEn: 'Suggestions', labelZh: '建议', path: '/suggestions' },
+  { step: 6, labelEn: 'Preview', labelZh: '预览', path: '/preview' },
+  { step: 7, labelEn: 'Summary', labelZh: '总结', path: '/summary' },
 ];
 
 export default function Header() {

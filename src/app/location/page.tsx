@@ -39,7 +39,7 @@ export default function LocationPage() {
   const [showClimate, setShowClimate] = useState(false);
   const t = useT();
 
-  useEffect(() => { setCurrentStep(4); if (!photo) router.push('/upload'); }, [photo, router, setCurrentStep]);
+  useEffect(() => { setCurrentStep(3); if (!photo) router.push('/upload'); }, [photo, router, setCurrentStep]);
   useEffect(() => { if (location && climateData) setShowClimate(true); }, [location, climateData]);
 
   const handleDetectLocation = () => {
@@ -101,7 +101,7 @@ export default function LocationPage() {
       <Header />
       <main className="page-shell animate-fade-in">
         <div className="flow-container">
-        <PageIntro eyebrow="Step 3" title={t.location.title} copy={t.location.subtitle} />
+        <PageIntro eyebrow="Step 2" title={t.location.title} copy={t.location.subtitle} />
         <div className="mb-6">
           <AILensOverlay image={photoPreview || photo} label={t.location.climatePreview} />
         </div>
@@ -160,7 +160,7 @@ export default function LocationPage() {
           </div>
         )}
         <ActionBar>
-          <Link href="/recognition" className="btn-ghost">
+          <Link href="/upload" className="btn-ghost">
             <IconGlyph name="arrow-left" />
             {t.common.back}
           </Link>

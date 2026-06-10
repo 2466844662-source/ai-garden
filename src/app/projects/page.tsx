@@ -1,18 +1,179 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
 import { IconGlyph, PageIntro } from '@/components/EditorialUI';
 import { OneKeyCard } from '@/components/onekey';
 import { useGardenStore } from '@/store/useGardenStore';
 import { useT } from '@/lib/i18n';
+import { createClient } from '@/lib/supabase/client';
+import { createGardenAssetSignedUrl } from '@/lib/supabase/storage';
+import type { Database } from '@/lib/supabase/types';
+import type {
+  ClimateData,
+  DesignConcept,
+  GardenAnalysis,
+  IdentifiedPlant,
+  LocationData,
+  PlantRecommendation,
+  PreferenceAnswers,
+  PreviewVersion,
+  SeasonalPreviewVersion,
+} from '@/types';
+
+type GardenPlanRow = Database['public']['Tables']['garden_plans']['Row'];
+
+interface SavedGardenPlan {
+  id: string;
+  createdAt: string;
+  title: string;
+  description: string;
+  photoUrl: string | null;
+  previewImageUrl: string | null;
+  sourceType: string | null;
+  climateZone: string | null;
+  locationData: LocationData | null;
+  climateData: ClimateData | null;
+  preferences: PreferenceAnswers | null;
+  designConcept: DesignConcept | null;
+  gardenAnalysis: GardenAnalysis | null;
+  identifiedPlants: IdentifiedPlant[];
+  recommendations: PlantRecommendation[];
+  previewVersions: PreviewVersion[];
+  seasonalPreviewVersions: SeasonalPreviewVersion[];
+}
+
+function asObject<T>(value: unknown): T | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as T;
+}
+
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const t = useT();
-  const { user, selectedConcept, previewVersions, previewImage, climateData, recommendations } = useGardenStore();
+  const {
+    user,
+    selectedConcept,
+    previewVersions,
+    previewImage,
+    climateData,
+    recommendations,
+    setPhoto,
+    setPhotoPreview,
+    setLocation,
+    setClimateData,
+    setPreferences,
+    setIdentifiedPlants,
+    setRecommendations,
+    setSelectedConcept,
+    setPreviewImage,
+    setPreviewVersions,
+    setSeasonalPreviewVersions,
+    setPreviewFeedback,
+    setGardenAnalysis,
+    setCurrentStep,
+  } = useGardenStore();
+  const [savedPlans, setSavedPlans] = useState<SavedGardenPlan[]>([]);
+  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+  const [savedError, setSavedError] = useState(false);
   const latestImage = previewVersions[0]?.imageUrl || previewImage;
   const hasCurrentProject = Boolean(latestImage || selectedConcept || recommendations.length);
+
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase || !user) {
+      setSavedPlans([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadSavedPlans = async () => {
+      setIsLoadingSaved(true);
+      setSavedError(false);
+      const { data, error } = await supabase
+        .from('garden_plans')
+        .select(
+          'id, created_at, photo_url, preview_image_url, preview_source_type, climate_zone, location_data, climate_data, preferences, design_concept, garden_analysis, identified_plants, plant_recommendations, preview_versions, seasonal_preview_versions'
+        )
+        .order('created_at', { ascending: false })
+        .limit(8);
+
+      if (cancelled) return;
+      if (error) {
+        setSavedError(true);
+        setSavedPlans([]);
+        setIsLoadingSaved(false);
+        return;
+      }
+
+      const plans = await Promise.all(
+        ((data || []) as GardenPlanRow[]).map(async (row) => {
+          const photoUrl = await createGardenAssetSignedUrl(supabase, row.photo_url);
+          const previewImageUrl = await createGardenAssetSignedUrl(supabase, row.preview_image_url);
+          const designConcept = asObject<DesignConcept>(row.design_concept);
+          const gardenAnalysis = asObject<GardenAnalysis>(row.garden_analysis);
+          const rawPreviewVersions = asArray<PreviewVersion>(row.preview_versions);
+          return {
+            id: row.id,
+            createdAt: row.created_at,
+            title: designConcept?.name || t.projects.draft,
+            description: designConcept?.description || gardenAnalysis?.designStrategy || t.projects.draftDesc,
+            photoUrl,
+            previewImageUrl,
+            sourceType: row.preview_source_type,
+            climateZone: row.climate_zone,
+            locationData: asObject<LocationData>(row.location_data),
+            climateData: asObject<ClimateData>(row.climate_data),
+            preferences: asObject<PreferenceAnswers>(row.preferences),
+            designConcept,
+            gardenAnalysis,
+            identifiedPlants: asArray<IdentifiedPlant>(row.identified_plants),
+            recommendations: asArray<PlantRecommendation>(row.plant_recommendations),
+            previewVersions: rawPreviewVersions.map((version, index) => ({
+              ...version,
+              imageUrl: index === 0 && previewImageUrl ? previewImageUrl : version.imageUrl,
+            })),
+            seasonalPreviewVersions: asArray<SeasonalPreviewVersion>(row.seasonal_preview_versions),
+          };
+        })
+      );
+
+      if (!cancelled) {
+        setSavedPlans(plans);
+        setIsLoadingSaved(false);
+      }
+    };
+
+    loadSavedPlans();
+    return () => {
+      cancelled = true;
+    };
+  }, [t.projects.draft, t.projects.draftDesc, user]);
+
+  const openSavedPlan = (plan: SavedGardenPlan) => {
+    setPhoto(plan.photoUrl);
+    setPhotoPreview(plan.photoUrl);
+    setLocation(plan.locationData);
+    setClimateData(plan.climateData);
+    setPreferences(plan.preferences);
+    setIdentifiedPlants(plan.identifiedPlants);
+    setRecommendations(plan.recommendations);
+    setSelectedConcept(plan.designConcept);
+    setGardenAnalysis(plan.gardenAnalysis);
+    setPreviewImage(plan.previewImageUrl);
+    setPreviewVersions(plan.previewVersions);
+    setSeasonalPreviewVersions(plan.seasonalPreviewVersions);
+    setPreviewFeedback(null);
+    setCurrentStep(7);
+    router.push('/summary');
+  };
 
   return (
     <>
@@ -24,6 +185,67 @@ export default function ProjectsPage() {
             title={t.projects.title}
             copy={t.projects.subtitle}
           />
+
+          {user && (
+            <section className="mb-8">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-app-primary">{t.projects.savedPlans}</p>
+                  <h2 className="mt-1 text-2xl font-semibold text-app-text">{t.projects.savedProjects}</h2>
+                </div>
+                {isLoadingSaved && <span className="text-sm font-semibold text-app-muted">{t.projects.loadingSaved}</span>}
+              </div>
+
+              {savedError ? (
+                <OneKeyCard className="p-5 text-sm font-semibold text-red-100">{t.projects.savedLoadFailed}</OneKeyCard>
+              ) : savedPlans.length > 0 ? (
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {savedPlans.map((plan) => (
+                    <OneKeyCard key={plan.id} className="overflow-hidden p-2">
+                      <div className="relative">
+                        {plan.previewImageUrl || plan.photoUrl ? (
+                          <Image
+                            src={plan.previewImageUrl || plan.photoUrl || ''}
+                            alt={plan.title}
+                            width={720}
+                            height={540}
+                            unoptimized
+                            className="aspect-[4/3] w-full rounded-2xl object-cover"
+                          />
+                        ) : (
+                          <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] text-app-primary">
+                            {t.projects.inProgress}
+                          </div>
+                        )}
+                        {plan.sourceType && (
+                          <span className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/45 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xl">
+                            {plan.sourceType === 'image-edit' ? t.projects.imageEditSource : t.projects.conceptSource}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3">
+                        <p className="text-xs font-semibold text-app-primary">
+                          {new Date(plan.createdAt).toLocaleDateString()} {plan.climateZone ? ` / ${plan.climateZone}` : ''}
+                        </p>
+                        <h3 className="mt-2 line-clamp-1 text-lg font-semibold text-app-text">{plan.title}</h3>
+                        <p className="mt-1 line-clamp-2 text-sm leading-6 text-app-muted">{plan.description}</p>
+                        <div className="mt-4 flex items-center justify-between gap-3">
+                          <span className="text-xs font-semibold text-app-muted">
+                            {plan.recommendations.length} {t.projects.plantRecommendations}
+                          </span>
+                          <button onClick={() => openSavedPlan(plan)} className="btn-secondary min-h-10 px-4 text-sm">
+                            {t.projects.openSaved}
+                          </button>
+                        </div>
+                      </div>
+                    </OneKeyCard>
+                  ))}
+                </div>
+              ) : (
+                <OneKeyCard className="p-5 text-sm font-semibold text-app-muted">{t.projects.noSavedYet}</OneKeyCard>
+              )}
+            </section>
+          )}
 
           {hasCurrentProject ? (
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">

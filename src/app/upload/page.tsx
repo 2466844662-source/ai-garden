@@ -65,7 +65,7 @@ export default function UploadPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleContinue = () => router.push('/recognition');
+  const handleContinue = () => router.push('/location');
 
   const handleRemove = () => {
     setSelectedFile(null);

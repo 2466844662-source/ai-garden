@@ -15,8 +15,10 @@ export interface Database {
           created_at: string;
           user_id: string;
           photo_url: string | null;
+          location_data: Json | null;
           zip_code: string | null;
           city_name: string | null;
+          climate_data: Json | null;
           climate_zone: string | null;
           preferences: Json | null;
           scene_analysis: Json | null;
@@ -40,8 +42,10 @@ export interface Database {
           created_at?: string;
           user_id: string;
           photo_url?: string | null;
+          location_data?: Json | null;
           zip_code?: string | null;
           city_name?: string | null;
+          climate_data?: Json | null;
           climate_zone?: string | null;
           preferences?: Json | null;
           scene_analysis?: Json | null;
@@ -65,8 +69,10 @@ export interface Database {
           created_at?: string;
           user_id?: string;
           photo_url?: string | null;
+          location_data?: Json | null;
           zip_code?: string | null;
           city_name?: string | null;
+          climate_data?: Json | null;
           climate_zone?: string | null;
           preferences?: Json | null;
           scene_analysis?: Json | null;
@@ -85,6 +91,7 @@ export interface Database {
           source_metadata?: Json | null;
           is_favorite?: boolean;
         };
+        Relationships: [];
       };
       user_profiles: {
         Row: {
@@ -111,10 +118,12 @@ export interface Database {
           default_zip_code?: string | null;
           avatar_url?: string | null;
         };
+        Relationships: [];
       };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
     Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
   };
 }
