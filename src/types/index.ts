@@ -44,6 +44,11 @@ export type MaintenanceLevel = 'low' | 'medium' | 'high';
 export type PlantTolerance = 'low' | 'medium' | 'high';
 export type PlantStyleTag = 'cottage' | 'modern' | 'mediterranean' | 'native' | 'wild' | 'formal';
 export type LayoutRole = 'background' | 'main' | 'mid' | 'groundcover' | 'edge' | 'focal';
+export type PlanPoint = { x: number; y: number };
+export interface PerspectiveCalibration {
+  points: PlanPoint[];
+  source: 'manual' | 'ai';
+}
 export type PlantUseCase =
   | 'border'
   | 'container'
@@ -109,6 +114,25 @@ export interface SceneAnalysis {
   lightLevel: SunNeeds;
   existingFeatures: string[];
   designNotes: string;
+  orientation?: {
+    back?: string;
+    front?: string;
+    left?: string;
+    right?: string;
+  };
+  plantableAreaPolygon?: Array<{ x: number; y: number }>;
+  fixedFeatures?: Array<{
+    type: string;
+    label?: string;
+    side?: 'back' | 'front' | 'left' | 'right' | 'center';
+    polygon?: Array<{ x: number; y: number }>;
+  }>;
+  avoidZones?: Array<{
+    type: string;
+    label?: string;
+    polygon: Array<{ x: number; y: number }>;
+  }>;
+  confidence?: number;
 }
 
 export interface PreferenceAnswers {
@@ -150,6 +174,8 @@ export interface PreviewVersion {
   prompt: string;
   feedback?: PreviewFeedback;
   sourceType?: GardenPreviewSourceType;
+  credibility?: RenderCredibility;
+  renderPlan?: GardenRenderPlan;
   createdAt: string;
 }
 
@@ -182,6 +208,11 @@ export interface PlantPlacement {
   quantity: number;
   spacingCm: [number, number];
   reason: string;
+  matureSpreadCm?: [number, number];
+  areaId?: string;
+  clusterRadius?: number;
+  row?: 'back' | 'middle' | 'front';
+  plantingPattern?: 'single' | 'group' | 'drift' | 'edge-line';
 }
 
 export interface PlantingAdvice {
@@ -217,9 +248,38 @@ export interface GardenPreviewUserContext {
   email?: string;
 }
 
+export type RenderCredibility = 'high' | 'medium' | 'low';
+
+export interface GardenRenderPlanItem {
+  code: string;
+  plantId: string;
+  commonName: string;
+  chineseName?: string;
+  scientificName: string;
+  quantity: number;
+  layer: LayoutRole;
+  x: number;
+  y: number;
+  spacingCm: [number, number];
+  matureSpreadCm: [number, number];
+  waterNeeds: WaterNeeds;
+  sunNeeds: SunNeeds;
+  colors: string[];
+  seasonCue?: string;
+}
+
+export interface GardenRenderPlan {
+  items: GardenRenderPlanItem[];
+  allowedPlantIds: string[];
+  maskRequired: boolean;
+  constraints: string[];
+}
+
 export interface GardenPreviewRequest {
   user?: GardenPreviewUserContext | null;
   photoPreview?: string | null;
+  maskImage?: string | null;
+  confirmedPlacements?: PlantPlacement[] | null;
   location: LocationData | null;
   climateData: ClimateData | null;
   sceneAnalysis: SceneAnalysis | null;
@@ -227,6 +287,7 @@ export interface GardenPreviewRequest {
   selectedConcept: DesignConcept | null;
   identifiedPlants: IdentifiedPlant[];
   recommendations: PlantRecommendation[];
+  gardenAnalysis?: GardenAnalysis | null;
   feedback?: PreviewFeedback | null;
   season?: Season;
 }
@@ -255,6 +316,8 @@ export interface GardenPreviewResponse {
   prompt: string;
   configured: boolean;
   sourceType: GardenPreviewSourceType;
+  credibility: RenderCredibility;
+  renderPlan: GardenRenderPlan;
   error?: string;
 }
 
@@ -288,6 +351,9 @@ export interface GardenStore {
   designConcepts: DesignConcept[];
   selectedConcept: DesignConcept | null;
   previewImage: string | null;
+  plantingMask: string | null;
+  perspectiveCalibration: PerspectiveCalibration | null;
+  confirmedPlacements: PlantPlacement[];
   previewVersions: PreviewVersion[];
   seasonalPreviewVersions: SeasonalPreviewVersion[];
   selectedSeason: Season;
@@ -308,6 +374,9 @@ export interface GardenStore {
   setDesignConcepts: (concepts: DesignConcept[]) => void;
   setSelectedConcept: (concept: DesignConcept | null) => void;
   setPreviewImage: (image: string | null) => void;
+  setPlantingMask: (mask: string | null) => void;
+  setPerspectiveCalibration: (calibration: PerspectiveCalibration | null) => void;
+  setConfirmedPlacements: (placements: PlantPlacement[]) => void;
   setPreviewVersions: (versions: PreviewVersion[]) => void;
   addPreviewVersion: (version: PreviewVersion) => void;
   setSeasonalPreviewVersions: (versions: SeasonalPreviewVersion[]) => void;

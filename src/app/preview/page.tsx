@@ -7,11 +7,13 @@ import Header from '@/components/Header';
 import { ActionBar, IconGlyph, PageIntro } from '@/components/EditorialUI';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { OneKeyButton, OneKeyChoice, OneKeySheet } from '@/components/onekey';
-import { BriefChips, GardenBeforeAfter, LayeredGardenMap, SeasonTimeline, VersionTimeline } from '@/components/GardenStudioVisuals';
-import { seasons } from '@/lib/seasons';
+import { BriefChips, GardenBeforeAfter, GardenPlanBoard, VersionTimeline } from '@/components/GardenStudioVisuals';
 import { useGardenStore } from '@/store/useGardenStore';
-import { useT } from '@/lib/i18n';
-import type { GardenPreviewRequest, GardenPreviewResponse, PreviewFeedback, PreviewRating, Season, SeasonalPreviewVersion } from '@/types';
+import { createClient } from '@/lib/supabase/client';
+import { useLang, useT } from '@/lib/i18n';
+import { buildGardenRenderPlan } from '@/lib/render-plan';
+import { generatePlacementsFromMaskImage } from '@/lib/placement-engine';
+import type { GardenPreviewRequest, GardenPreviewResponse, GardenPreviewSourceType, GardenRenderPlan, PreviewFeedback, PreviewRating, RenderCredibility, Season } from '@/types';
 
 const MAX_PREVIEW_GENERATIONS = 3;
 
@@ -26,6 +28,9 @@ export default function PreviewPage() {
     climateData,
     sceneAnalysis,
     photoPreview,
+    plantingMask,
+    perspectiveCalibration,
+    confirmedPlacements,
     previewImage,
     previewVersions,
     seasonalPreviewVersions,
@@ -35,12 +40,12 @@ export default function PreviewPage() {
     user,
     addPreviewVersion,
     setSeasonalPreviewVersions,
-    setSelectedSeason,
     setPreviewFeedback,
+    setConfirmedPlacements,
     setCurrentStep,
   } = useGardenStore();
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isGeneratingSeasons, setIsGeneratingSeasons] = useState(false);
+  const [generationStage, setGenerationStage] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(previewImage);
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedbackRating, setFeedbackRating] = useState<PreviewRating>('revise');
@@ -48,6 +53,7 @@ export default function PreviewPage() {
   const [feedbackNotes, setFeedbackNotes] = useState('');
   const [generationError, setGenerationError] = useState<string | null>(null);
   const t = useT();
+  const [lang] = useLang();
   const feedbackOptions = [
     t.preview.feedbackOptions.styleOff,
     t.preview.feedbackOptions.tooManyPlants,
@@ -56,77 +62,13 @@ export default function PreviewPage() {
     t.preview.feedbackOptions.moreNatural,
     t.preview.feedbackOptions.moreModern,
   ];
-
-  useEffect(() => {
-    setCurrentStep(6);
-    if (recommendations.length === 0 || !selectedConcept) router.push('/suggestions');
-  }, [recommendations, selectedConcept, router, setCurrentStep]);
-
-  const createPlaceholderImage = (version: number, feedback?: PreviewFeedback | null) => {
-    const style = selectedConcept?.style || preferences?.style || t.preview.title;
-    const colors = selectedConcept?.palette?.slice(0, 3).join(' / ') || 'green / purple / white';
-    const note = feedback?.reasons?.[0] || t.preview.aiConcept;
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768">
-        <defs>
-          <linearGradient id="sky" x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0%" stop-color="#ecfdf5"/>
-            <stop offset="100%" stop-color="#a7f3d0"/>
-          </linearGradient>
-        </defs>
-        <rect width="1024" height="768" fill="url(#sky)"/>
-        <rect y="488" width="1024" height="280" fill="#d1fae5"/>
-        <path d="M0 530 C180 450 300 560 470 490 C650 420 780 500 1024 430 L1024 768 L0 768 Z" fill="#047857" opacity="0.34"/>
-        <circle cx="180" cy="500" r="86" fill="#10b981" opacity="0.86"/>
-        <circle cx="330" cy="470" r="112" fill="#6ee7b7" opacity="0.82"/>
-        <circle cx="580" cy="520" r="128" fill="#84cc16" opacity="0.74"/>
-        <circle cx="775" cy="475" r="92" fill="#c084fc" opacity="0.68"/>
-        <path d="M180 668 C300 610 430 610 540 666 C650 720 780 710 900 642" fill="none" stroke="#f8fafc" stroke-width="42" stroke-linecap="round" opacity="0.86"/>
-        <rect x="56" y="54" rx="28" width="560" height="150" fill="white" opacity="0.82"/>
-        <text x="92" y="112" font-family="Inter, Arial" font-size="34" font-weight="700" fill="#064e3b">${t.header.gardenAI} v${version}</text>
-        <text x="92" y="154" font-family="Inter, Arial" font-size="22" fill="#047857">${style}</text>
-        <text x="92" y="184" font-family="Inter, Arial" font-size="18" fill="#475569">${colors} · ${note}</text>
-      </svg>`;
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  };
-
-  const createSeasonPlaceholderImage = (season: Season) => {
-    const style = selectedConcept?.style || preferences?.style || t.preview.title;
-    const meta = t.preview.seasons[season];
-    const colors: Record<Season, { sky: string; ground: string; accent: string; foliage: string }> = {
-      spring: { sky: '#dcfce7', ground: '#bbf7d0', accent: '#f9a8d4', foliage: '#22c55e' },
-      summer: { sky: '#fef3c7', ground: '#86efac', accent: '#f59e0b', foliage: '#15803d' },
-      fall: { sky: '#ffedd5', ground: '#fed7aa', accent: '#b45309', foliage: '#65a30d' },
-      winter: { sky: '#e0f2fe', ground: '#e2e8f0', accent: '#0f766e', foliage: '#166534' },
-    };
-    const palette = colors[season];
-    const svg = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768">
-        <defs>
-          <linearGradient id="seasonSky" x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0%" stop-color="${palette.sky}"/>
-            <stop offset="100%" stop-color="#ffffff"/>
-          </linearGradient>
-        </defs>
-        <rect width="1024" height="768" fill="url(#seasonSky)"/>
-        <rect y="500" width="1024" height="268" fill="${palette.ground}"/>
-        <path d="M0 560 C170 480 330 586 500 510 C680 432 805 506 1024 455 L1024 768 L0 768 Z" fill="${palette.foliage}" opacity="0.44"/>
-        <circle cx="168" cy="510" r="72" fill="${palette.foliage}" opacity="0.82"/>
-        <circle cx="340" cy="476" r="104" fill="${palette.accent}" opacity="0.58"/>
-        <circle cx="585" cy="522" r="132" fill="${palette.foliage}" opacity="0.68"/>
-        <circle cx="804" cy="484" r="92" fill="${palette.accent}" opacity="0.48"/>
-        <path d="M140 676 C280 610 440 624 552 674 C678 730 804 708 910 642" fill="none" stroke="#f8fafc" stroke-width="44" stroke-linecap="round" opacity="0.86"/>
-        <rect x="56" y="54" rx="28" width="615" height="166" fill="white" opacity="0.84"/>
-        <text x="92" y="112" font-family="Inter, Arial" font-size="34" font-weight="700" fill="#064e3b">${meta.label} ${t.preview.title}</text>
-        <text x="92" y="154" font-family="Inter, Arial" font-size="22" fill="#047857">${style}</text>
-        <text x="92" y="188" font-family="Inter, Arial" font-size="18" fill="#475569">${meta.cue}</text>
-      </svg>`;
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  };
-
-  const buildPreviewRequest = (feedback?: PreviewFeedback | null, season?: Season): GardenPreviewRequest => ({
+  const activeSourceType = previewVersions.find((version) => version.imageUrl === imageUrl)?.sourceType || previewVersions[0]?.sourceType || null;
+  const activeVersion = previewVersions.find((version) => version.imageUrl === imageUrl) || previewVersions[0] || null;
+  const activeRenderPlan = activeVersion?.renderPlan || buildGardenRenderPlan({
     user,
     photoPreview,
+    maskImage: plantingMask,
+    confirmedPlacements,
     location,
     climateData,
     sceneAnalysis,
@@ -134,6 +76,56 @@ export default function PreviewPage() {
     selectedConcept,
     identifiedPlants,
     recommendations,
+    gardenAnalysis,
+  });
+  const activeCredibility = activeVersion?.credibility || (activeSourceType === 'image-edit' ? 'high' : 'low');
+  const photoMissingAfterRestore = !photoPreview && (previewVersions.length > 0 || Boolean(previewImage));
+  const missingRequiredPlan = recommendations.length === 0 || !selectedConcept || !plantingMask || confirmedPlacements.length === 0;
+
+  useEffect(() => {
+    setCurrentStep(5);
+    if (recommendations.length === 0 || !selectedConcept) router.push('/suggestions');
+    else if (!plantingMask || confirmedPlacements.length === 0) router.push('/suggestions');
+  }, [confirmedPlacements.length, plantingMask, recommendations.length, selectedConcept, router, setCurrentStep]);
+
+  useEffect(() => {
+    const needsReplan = confirmedPlacements.some((placement) => !placement.reason.includes('Mask validated v2'));
+    if (!plantingMask || recommendations.length === 0 || !selectedConcept || !needsReplan) return;
+
+    let cancelled = false;
+    const replanPlacements = async () => {
+      try {
+        const placements = await generatePlacementsFromMaskImage({
+          maskImage: plantingMask,
+          recommendations,
+          selectedConcept,
+        });
+        if (!cancelled && placements.length > 0) setConfirmedPlacements(placements);
+      } catch (error) {
+        console.error('Preview placement replan failed:', error);
+      }
+    };
+
+    replanPlacements();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [confirmedPlacements, plantingMask, recommendations, selectedConcept, setConfirmedPlacements]);
+
+  const buildPreviewRequest = (feedback?: PreviewFeedback | null, season?: Season): GardenPreviewRequest => ({
+    user,
+    photoPreview,
+    maskImage: plantingMask,
+    confirmedPlacements,
+    location,
+    climateData,
+    sceneAnalysis,
+    preferences,
+    selectedConcept,
+    identifiedPlants,
+    recommendations,
+    gardenAnalysis,
     feedback,
     season,
   });
@@ -156,25 +148,38 @@ export default function PreviewPage() {
   };
 
   const handleGenerate = async (feedback?: PreviewFeedback | null) => {
+    if (!user && createClient()) {
+      router.push('/auth?next=/preview');
+      return;
+    }
+    if (!plantingMask || confirmedPlacements.length === 0) {
+      setGenerationError(lang === 'zh' ? '请先回到植物规划页，圈选可种植区域并确认 A/B/C/D 点位。' : 'Go back to plant planning, paint the plantable area, and confirm A/B/C/D placements first.');
+      return;
+    }
     if (previewVersions.length >= MAX_PREVIEW_GENERATIONS) {
       setGenerationError(`Preview generation limit reached (${MAX_PREVIEW_GENERATIONS}). Start a new project to generate more.`);
       return;
     }
     setIsGenerating(true);
+    setGenerationStage(0);
     setGenerationError(null);
     setSeasonalPreviewVersions([]);
     const activeFeedback = feedback || previewFeedback;
+    setGenerationStage(1);
     const result = await requestGardenPreview(buildPreviewRequest(activeFeedback));
+    setGenerationStage(2);
     const prompt = result?.prompt || 'Garden preview request failed before prompt generation.';
     const imageBase64 = result?.imageBase64 || null;
     const sourceType = result?.sourceType || 'placeholder';
 
-    const nextImageUrl = imageBase64
-      ? `data:image/png;base64,${imageBase64}`
-      : createPlaceholderImage(previewVersions.length + 1, activeFeedback);
-    if (sourceType === 'placeholder') {
-      setGenerationError(result?.error || 'Image generation is not configured or failed. Showing a placeholder preview.');
+    if (!imageBase64 || sourceType !== 'image-edit' || result?.credibility !== 'high') {
+      setGenerationError(result?.error
+        ? (lang === 'zh' ? `效果图生成失败：${result.error}。未扣除成功额度，可重试。` : `Preview generation failed: ${result.error}. No successful-image credit was used; you can retry.`)
+        : (lang === 'zh' ? '未获得可信的原图编辑结果。方案与点位已保留，未扣除成功额度。' : 'No trusted source-photo edit was returned. Your plan and placements are saved, and no successful-image credit was used.'));
+      setIsGenerating(false);
+      return;
     }
+    const nextImageUrl = `data:image/png;base64,${imageBase64}`;
     setImageUrl(nextImageUrl);
     addPreviewVersion({
       id: `${Date.now()}`,
@@ -182,37 +187,13 @@ export default function PreviewPage() {
       prompt,
       feedback: activeFeedback || undefined,
       sourceType,
+      credibility: result?.credibility || (sourceType === 'image-edit' ? 'high' : 'low'),
+      renderPlan: result?.renderPlan || buildGardenRenderPlan(buildPreviewRequest(activeFeedback)),
       createdAt: new Date().toISOString(),
     });
+    setGenerationStage(3);
     setIsGenerating(false);
   };
-
-  const handleGenerateSeasons = async () => {
-    setIsGeneratingSeasons(true);
-    const activeFeedback = previewFeedback;
-    const generated = await Promise.all(
-      seasons.map(async (season) => {
-        const result = await requestGardenPreview(buildPreviewRequest(activeFeedback, season));
-        const imageUrl = result?.imageBase64
-          ? `data:image/png;base64,${result.imageBase64}`
-          : createSeasonPlaceholderImage(season);
-
-        return {
-          id: `${season}-${Date.now()}`,
-          season,
-          imageUrl,
-          prompt: result?.prompt || `${t.preview.seasons[season].label} placeholder preview`,
-          feedback: activeFeedback || undefined,
-          createdAt: new Date().toISOString(),
-        } satisfies SeasonalPreviewVersion;
-      })
-    );
-    setSeasonalPreviewVersions(generated);
-    setSelectedSeason(generated[0]?.season || 'spring');
-    setIsGeneratingSeasons(false);
-  };
-
-  useEffect(() => { if (!imageUrl && previewVersions.length === 0 && !isGenerating) handleGenerate(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleContinue = () => router.push('/summary');
 
@@ -234,6 +215,8 @@ export default function PreviewPage() {
     handleGenerate(feedback);
   };
 
+  if (missingRequiredPlan) return null;
+
   return (
     <>
       <Header />
@@ -243,32 +226,76 @@ export default function PreviewPage() {
         <div className="mb-6">
           <BriefChips preferences={preferences} />
         </div>
-        {isGenerating && <LoadingSpinner message={t.preview.generating} subMessage={t.preview.generatingSub} />}
+        {isGenerating && <LoadingSpinner
+          message={t.preview.generating}
+          subMessage={lang === 'zh' ? '请停留在此页面。失败不会消耗成功额度。' : 'Stay on this page. Failed attempts do not use a successful-image credit.'}
+          steps={lang === 'zh'
+            ? ['准备原始照片', '编辑圈选区域', '验证未修改区域', '保存结果']
+            : ['Preparing source photo', 'Editing planted area', 'Verifying unchanged areas', 'Saving result']}
+          currentStep={generationStage}
+        />}
         {generationError && (
           <div className="status-error mb-5">
             {generationError}
           </div>
         )}
+        {!isGenerating && (
+          <div className="mb-6 space-y-5 animate-reveal">
+            {photoMissingAfterRestore && (
+              <RestoreNotice
+                title={lang === 'zh' ? '原图需要重新上传' : 'Original photo needs to be restored'}
+                copy={lang === 'zh'
+                  ? '为了避免浏览器存储过大，较大的原图不会长期保存。你仍可查看已保存的方案信息，但再次精确改图前需要回到上传步骤。'
+                  : 'Large uploaded images are not kept in browser storage. You can review the plan, but precise image edits need the photo uploaded again.'}
+              />
+            )}
+            <GardenPlanBoard
+              image={imageUrl}
+              photo={photoPreview}
+              recommendations={recommendations}
+              placements={confirmedPlacements}
+              maskImage={plantingMask}
+              perspectiveCalibration={perspectiveCalibration}
+              seasonalVersions={seasonalPreviewVersions}
+              selectedSeason={selectedSeason}
+              sceneAnalysis={sceneAnalysis}
+            />
+            <div className="editorial-card p-5">
+              <p className="text-sm font-semibold text-app-primary">
+                {lang === 'zh' ? '已确认的生成约束' : 'Confirmed render constraints'}
+              </p>
+              <h2 className="mt-1 text-xl font-semibold text-app-text">
+                {lang === 'zh' ? '施工看方案板，效果图只作视觉参考' : 'Install from the board; use the render only as visual reference'}
+              </h2>
+              <div className="mt-4 grid gap-3 text-sm font-semibold text-app-muted sm:grid-cols-3">
+                <div className="rounded-2xl border border-app-border/[0.10] bg-app-border/[0.03] p-3">
+                  <span>{lang === 'zh' ? 'Mask' : 'Mask'}</span>
+                  <p className="mt-1 text-app-primary">{plantingMask ? (lang === 'zh' ? '已使用' : 'Used') : (lang === 'zh' ? '缺失' : 'Missing')}</p>
+                </div>
+                <div className="rounded-2xl border border-app-border/[0.10] bg-app-border/[0.03] p-3">
+                  <span>{lang === 'zh' ? '确认编号' : 'Confirmed codes'}</span>
+                  <p className="mt-1 text-app-text">{confirmedPlacements.length}</p>
+                </div>
+                <div className="rounded-2xl border border-app-border/[0.10] bg-app-border/[0.03] p-3">
+                  <span>{lang === 'zh' ? '交付类型' : 'Deliverable'}</span>
+                  <p className="mt-1 text-app-text">{lang === 'zh' ? '相对位置交底图' : 'Relative installation board'}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {!isGenerating && imageUrl && (
           <div className="space-y-5 animate-reveal">
             <GardenBeforeAfter before={photoPreview} after={imageUrl} beforeLabel={t.preview.uploadedPhoto} afterLabel={t.preview.aiConcept} compact />
-            {previewVersions[0]?.sourceType && (
-              <p className="rounded-2xl border border-white/10 bg-white/[0.08] px-4 py-3 text-sm font-semibold text-app-muted">
-                {previewVersions[0].sourceType === 'image-edit'
-                  ? '基于上传原图编辑生成'
-                  : previewVersions[0].sourceType === 'text-to-image'
-                    ? '概念预览：未完全基于原图'
-                    : '占位预览'}
-              </p>
+            {activeSourceType && (
+              <PreviewSourceBadge
+                sourceType={activeSourceType}
+                credibility={activeCredibility}
+                hasMask={Boolean(plantingMask)}
+                lang={lang}
+              />
             )}
-            <SeasonTimeline
-              versions={seasonalPreviewVersions}
-              selectedSeason={selectedSeason}
-              onSeasonChange={setSelectedSeason}
-              onGenerate={handleGenerateSeasons}
-              isGenerating={isGeneratingSeasons}
-            />
-            <LayeredGardenMap recommendations={recommendations} concept={selectedConcept} placements={gardenAnalysis?.placements} backgroundImage={photoPreview} />
+            <RenderPlanSummary renderPlan={activeRenderPlan} lang={lang} compact />
           </div>
         )}
         {!isGenerating && !imageUrl && (
@@ -276,11 +303,15 @@ export default function PreviewPage() {
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-garden-100">
               <IconGlyph name="image" className="h-8 w-8 text-garden-600" />
             </div>
-            <p className="mb-2 font-semibold text-app-text">{t.preview.notAvailable}</p>
-            <p className="mb-6 text-sm text-app-muted">{t.preview.notAvailableDesc}</p>
+            <p className="mb-2 font-semibold text-app-text">{lang === 'zh' ? '确认后生成种植效果图' : 'Review, then generate your planted preview'}</p>
+            <p className="mb-6 text-sm leading-6 text-app-muted">
+              {lang === 'zh'
+                ? '将使用原图、蒙版和已确认点位。今日最多 3 张成功效果图，OpenAI 为主供应商；生成失败不扣成功额度。'
+                : 'Uses your source photo, mask, and confirmed placements. You can create up to 3 successful images today; OpenAI is the primary provider. Failed attempts do not use a credit.'}
+            </p>
             <button onClick={() => handleGenerate()}
               className="btn-primary">
-              {t.common.tryAgain}
+              {lang === 'zh' ? `生成效果图（剩余 ${MAX_PREVIEW_GENERATIONS - previewVersions.length} 张）` : `Generate preview (${MAX_PREVIEW_GENERATIONS - previewVersions.length} left)`}
             </button>
           </div>
         )}
@@ -309,12 +340,12 @@ export default function PreviewPage() {
             <IconGlyph name="arrow-left" />
             {t.common.back}
           </Link>
-          <div className="flex gap-2">
-            <OneKeyButton variant="secondary" onClick={() => setShowFeedback(true)} disabled={previewVersions.length >= MAX_PREVIEW_GENERATIONS}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <OneKeyButton variant="secondary" onClick={() => imageUrl ? setShowFeedback(true) : handleGenerate()} disabled={isGenerating || previewVersions.length >= MAX_PREVIEW_GENERATIONS}>
               <IconGlyph name="refresh" />
-              {t.preview.regenerate} ({Math.max(0, MAX_PREVIEW_GENERATIONS - previewVersions.length)})
+              {imageUrl ? t.preview.regenerate : lang === 'zh' ? '生成种植后参考图' : 'Generate planted reference'} ({Math.max(0, MAX_PREVIEW_GENERATIONS - previewVersions.length)})
             </OneKeyButton>
-          <OneKeyButton onClick={handleContinue} disabled={!imageUrl}>
+          <OneKeyButton onClick={handleContinue}>
             {t.common.seeSummary}
             <IconGlyph name="arrow-right" />
           </OneKeyButton>
@@ -346,5 +377,139 @@ export default function PreviewPage() {
         </OneKeySheet>
       </main>
     </>
+  );
+}
+
+function PreviewSourceBadge({
+  sourceType,
+  credibility,
+  hasMask,
+  lang,
+}: {
+  sourceType: GardenPreviewSourceType;
+  credibility: RenderCredibility;
+  hasMask: boolean;
+  lang: string;
+}) {
+  const credibilityLabel = {
+    high: lang === 'zh' ? '高可信' : 'High confidence',
+    medium: lang === 'zh' ? '中可信' : 'Medium confidence',
+    low: lang === 'zh' ? '低可信' : 'Low confidence',
+  } satisfies Record<RenderCredibility, string>;
+  const labels = {
+    'image-edit': {
+      title: lang === 'zh' ? '种植后参考图：基于原图改造' : 'Planted reference: edited from your photo',
+      copy: lang === 'zh'
+        ? 'AI 使用你的涂抹区域和结构化种植方案作为约束，尽量保留房屋、路径和硬景。'
+        : 'AI uses your painted mask and structured planting plan as constraints while preserving hardscape and structure.',
+      tone: 'border-app-primary/25 bg-app-primary/[0.08] text-app-primary',
+    },
+    'text-to-image': {
+      title: lang === 'zh' ? '低可信概念参考' : 'Low-confidence concept reference',
+      copy: lang === 'zh'
+        ? '这张图仍使用植物清单约束，但不是严格的原图改造，不能作为最终施工参考。'
+        : 'This image is still constrained by the plant list, but it is not a precise edit of the source photo.',
+      tone: 'border-amber-500/25 bg-amber-500/[0.08] text-app-warning',
+    },
+    placeholder: {
+      title: lang === 'zh' ? '示意图' : 'Illustrative preview',
+      copy: lang === 'zh'
+        ? '当前未配置或未成功调用图像生成服务，此图只用于展示版式和方案方向。'
+        : 'Image generation is not configured or did not complete. This image only illustrates the plan direction.',
+      tone: 'border-app-border/[0.12] bg-app-border/[0.05] text-app-muted',
+    },
+  } satisfies Record<GardenPreviewSourceType, { title: string; copy: string; tone: string }>;
+  const meta = labels[sourceType];
+
+  return (
+    <div className={`rounded-2xl border px-4 py-3 ${meta.tone}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{meta.title}</p>
+        <span className="rounded-full border border-current/20 px-2.5 py-1 text-xs font-semibold">
+          {credibilityLabel[credibility]} / {hasMask ? (lang === 'zh' ? '已使用遮罩' : 'mask used') : (lang === 'zh' ? '未使用遮罩' : 'no mask')}
+        </span>
+      </div>
+      <p className="mt-1 text-sm leading-6 text-app-muted">{meta.copy}</p>
+    </div>
+  );
+}
+
+function RenderPlanSummary({
+  renderPlan,
+  lang,
+  compact = false,
+}: {
+  renderPlan: GardenRenderPlan;
+  lang: string;
+  compact?: boolean;
+}) {
+  const layerLabel = (layer: string) => {
+    const zh: Record<string, string> = {
+      background: '后排',
+      focal: '焦点',
+      main: '主层',
+      mid: '中层',
+      edge: '边缘',
+      groundcover: '地被',
+    };
+    const en: Record<string, string> = {
+      background: 'Back',
+      focal: 'Focal',
+      main: 'Main',
+      mid: 'Mid',
+      edge: 'Edge',
+      groundcover: 'Groundcover',
+    };
+    return (lang === 'zh' ? zh : en)[layer] || layer;
+  };
+  const items = compact ? renderPlan.items.slice(0, 6) : renderPlan.items;
+
+  if (!items.length) return null;
+
+  return (
+    <section className="editorial-card p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-app-primary">
+            {lang === 'zh' ? '图片对应的真实植物清单' : 'Real plants used in this image'}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-app-muted">
+            {lang === 'zh' ? 'AI 只能按这些植物、数量和点位生成参考图' : 'AI is constrained to these plants, quantities, and placements'}
+          </p>
+        </div>
+        <span className="rounded-full border border-app-border/[0.10] bg-app-border/[0.04] px-3 py-1 text-xs font-semibold text-app-muted">
+          {renderPlan.items.length}
+        </span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {items.map((item) => (
+          <div key={`${item.code}-${item.plantId}`} className="rounded-2xl border border-app-border/[0.10] bg-app-border/[0.03] p-3">
+            <div className="flex items-start gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-app-primary text-xs font-bold text-app-primary-contrast">
+                {item.code}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-app-text">
+                  {lang === 'zh' && item.chineseName ? item.chineseName : item.commonName}
+                </p>
+                <p className="truncate text-[11px] italic text-app-muted">{item.scientificName}</p>
+              </div>
+            </div>
+            <p className="mt-2 text-xs font-semibold text-app-muted">
+              {layerLabel(item.layer)} / x{item.quantity} / {item.spacingCm[0]}-{item.spacingCm[1]}cm / {item.matureSpreadCm[0]}-{item.matureSpreadCm[1]}cm
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function RestoreNotice({ title, copy }: { title: string; copy: string }) {
+  return (
+    <div className="rounded-2xl border border-app-border/[0.12] bg-app-border/[0.04] px-4 py-3">
+      <p className="text-sm font-semibold text-app-text">{title}</p>
+      <p className="mt-1 text-sm leading-6 text-app-muted">{copy}</p>
+    </div>
   );
 }

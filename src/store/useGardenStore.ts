@@ -16,6 +16,8 @@ import type {
   SeasonalPreviewVersion,
   Season,
   GardenAnalysis,
+  PlantPlacement,
+  PerspectiveCalibration,
 } from '@/types';
 
 interface UserInfo {
@@ -41,6 +43,9 @@ const initialState = {
   designConcepts: [] as DesignConcept[],
   selectedConcept: null as DesignConcept | null,
   previewImage: null as string | null,
+  plantingMask: null as string | null,
+  perspectiveCalibration: null as PerspectiveCalibration | null,
+  confirmedPlacements: [] as PlantPlacement[],
   previewVersions: [] as PreviewVersion[],
   seasonalPreviewVersions: [] as SeasonalPreviewVersion[],
   selectedSeason: 'spring' as Season,
@@ -49,6 +54,14 @@ const initialState = {
   currentStep: 1,
   user: null as UserInfo | null,
 };
+
+const MAX_PERSISTED_IMAGE_BYTES = 900_000;
+
+function canPersistImage(value: string | null) {
+  if (!value) return true;
+  if (!value.startsWith('data:image')) return true;
+  return value.length <= MAX_PERSISTED_IMAGE_BYTES;
+}
 
 export const useGardenStore = create<AppStore>()(
   persist(
@@ -74,6 +87,9 @@ export const useGardenStore = create<AppStore>()(
       setDesignConcepts: (designConcepts) => set({ designConcepts }),
       setSelectedConcept: (selectedConcept) => set({ selectedConcept }),
       setPreviewImage: (previewImage) => set({ previewImage }),
+      setPlantingMask: (plantingMask) => set({ plantingMask }),
+      setPerspectiveCalibration: (perspectiveCalibration) => set({ perspectiveCalibration }),
+      setConfirmedPlacements: (confirmedPlacements) => set({ confirmedPlacements }),
       setPreviewVersions: (previewVersions) => set({ previewVersions }),
       addPreviewVersion: (version) =>
         set((state) => ({
@@ -96,7 +112,29 @@ export const useGardenStore = create<AppStore>()(
       reset: () => set(initialState),
     }),
     {
-      name: 'garden-ai-storage',
+      name: 'garden-ai-draft-v1',
+      partialize: (state) => ({
+        location: state.location,
+        climateData: state.climateData,
+        sceneAnalysis: state.sceneAnalysis,
+        photoPreview: canPersistImage(state.photoPreview) ? state.photoPreview : null,
+        preferences: state.preferences,
+        identifiedPlants: state.identifiedPlants,
+        recommendations: state.recommendations,
+        designConcepts: state.designConcepts,
+        selectedConcept: state.selectedConcept,
+        previewImage: canPersistImage(state.previewImage) ? state.previewImage : null,
+        plantingMask: canPersistImage(state.plantingMask) ? state.plantingMask : null,
+        perspectiveCalibration: state.perspectiveCalibration,
+        confirmedPlacements: state.confirmedPlacements,
+        previewVersions: state.previewVersions.filter((version) => canPersistImage(version.imageUrl)),
+        seasonalPreviewVersions: state.seasonalPreviewVersions.filter((version) => canPersistImage(version.imageUrl)),
+        selectedSeason: state.selectedSeason,
+        previewFeedback: state.previewFeedback,
+        gardenAnalysis: state.gardenAnalysis,
+        currentStep: state.currentStep,
+        user: state.user,
+      }),
     }
   )
 );

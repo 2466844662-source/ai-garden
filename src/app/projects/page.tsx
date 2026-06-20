@@ -55,6 +55,11 @@ function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+function safeImageUrl(value?: string | null) {
+  if (!value || value === '[stored-in-browser]') return null;
+  return value;
+}
+
 export default function ProjectsPage() {
   const router = useRouter();
   const t = useT();
@@ -79,6 +84,7 @@ export default function ProjectsPage() {
     setPreviewFeedback,
     setGardenAnalysis,
     setCurrentStep,
+    setUser,
   } = useGardenStore();
   const [savedPlans, setSavedPlans] = useState<SavedGardenPlan[]>([]);
   const [isLoadingSaved, setIsLoadingSaved] = useState(false);
@@ -88,7 +94,7 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     const supabase = createClient();
-    if (!supabase || !user) {
+    if (!supabase) {
       setSavedPlans([]);
       return;
     }
@@ -97,56 +103,82 @@ export default function ProjectsPage() {
     const loadSavedPlans = async () => {
       setIsLoadingSaved(true);
       setSavedError(false);
-      const { data, error } = await supabase
-        .from('garden_plans')
-        .select(
-          'id, created_at, photo_url, preview_image_url, preview_source_type, climate_zone, location_data, climate_data, preferences, design_concept, garden_analysis, identified_plants, plant_recommendations, preview_versions, seasonal_preview_versions'
-        )
-        .order('created_at', { ascending: false })
-        .limit(8);
+      try {
+        const { data: { user: sessionUser }, error: userError } = await supabase.auth.getUser();
+        const activeUser = user || (sessionUser ? { id: sessionUser.id, email: sessionUser.email } : null);
+        if (userError || !activeUser) {
+          if (userError) console.error('Saved plans user lookup failed:', userError);
+          if (!cancelled) {
+            setSavedPlans([]);
+            setIsLoadingSaved(false);
+          }
+          return;
+        }
+        if (!user && activeUser) setUser(activeUser);
 
-      if (cancelled) return;
-      if (error) {
+        const { data, error } = await supabase
+          .from('garden_plans')
+          .select(
+            'id, created_at, photo_url, preview_image_url, preview_source_type, climate_zone, location_data, climate_data, preferences, design_concept, garden_analysis, identified_plants, plant_recommendations, preview_versions, seasonal_preview_versions'
+          )
+          .eq('user_id', activeUser.id)
+          .order('created_at', { ascending: false })
+          .limit(8);
+
+        if (cancelled) return;
+        if (error) {
+          console.error('Saved plans query failed:', error);
+          setSavedError(true);
+          setSavedPlans([]);
+          setIsLoadingSaved(false);
+          return;
+        }
+
+        const plans = await Promise.all(
+          ((data || []) as GardenPlanRow[]).map(async (row) => {
+            const photoUrl = safeImageUrl(await createGardenAssetSignedUrl(supabase, row.photo_url));
+            const previewImageUrl = safeImageUrl(await createGardenAssetSignedUrl(supabase, row.preview_image_url));
+            const designConcept = asObject<DesignConcept>(row.design_concept);
+            const gardenAnalysis = asObject<GardenAnalysis>(row.garden_analysis);
+            const rawPreviewVersions = asArray<PreviewVersion>(row.preview_versions);
+            return {
+              id: row.id,
+              createdAt: row.created_at,
+              title: designConcept?.name || t.projects.draft,
+              description: designConcept?.description || gardenAnalysis?.designStrategy || t.projects.draftDesc,
+              photoUrl,
+              previewImageUrl,
+              sourceType: row.preview_source_type,
+              climateZone: row.climate_zone,
+              locationData: asObject<LocationData>(row.location_data),
+              climateData: asObject<ClimateData>(row.climate_data),
+              preferences: asObject<PreferenceAnswers>(row.preferences),
+              designConcept,
+              gardenAnalysis,
+              identifiedPlants: asArray<IdentifiedPlant>(row.identified_plants),
+              recommendations: asArray<PlantRecommendation>(row.plant_recommendations),
+              previewVersions: rawPreviewVersions
+                .map((version, index) => ({
+                  ...version,
+                  imageUrl: safeImageUrl(index === 0 && previewImageUrl ? previewImageUrl : version.imageUrl) || '',
+                }))
+                .filter((version) => version.imageUrl),
+              seasonalPreviewVersions: asArray<SeasonalPreviewVersion>(row.seasonal_preview_versions)
+                .map((version) => ({ ...version, imageUrl: safeImageUrl(version.imageUrl) || '' }))
+                .filter((version) => version.imageUrl),
+            };
+          })
+        );
+
+        if (!cancelled) {
+          setSavedPlans(plans);
+          setIsLoadingSaved(false);
+        }
+      } catch (error) {
+        console.error('Saved plans load failed:', error);
+        if (cancelled) return;
         setSavedError(true);
         setSavedPlans([]);
-        setIsLoadingSaved(false);
-        return;
-      }
-
-      const plans = await Promise.all(
-        ((data || []) as GardenPlanRow[]).map(async (row) => {
-          const photoUrl = await createGardenAssetSignedUrl(supabase, row.photo_url);
-          const previewImageUrl = await createGardenAssetSignedUrl(supabase, row.preview_image_url);
-          const designConcept = asObject<DesignConcept>(row.design_concept);
-          const gardenAnalysis = asObject<GardenAnalysis>(row.garden_analysis);
-          const rawPreviewVersions = asArray<PreviewVersion>(row.preview_versions);
-          return {
-            id: row.id,
-            createdAt: row.created_at,
-            title: designConcept?.name || t.projects.draft,
-            description: designConcept?.description || gardenAnalysis?.designStrategy || t.projects.draftDesc,
-            photoUrl,
-            previewImageUrl,
-            sourceType: row.preview_source_type,
-            climateZone: row.climate_zone,
-            locationData: asObject<LocationData>(row.location_data),
-            climateData: asObject<ClimateData>(row.climate_data),
-            preferences: asObject<PreferenceAnswers>(row.preferences),
-            designConcept,
-            gardenAnalysis,
-            identifiedPlants: asArray<IdentifiedPlant>(row.identified_plants),
-            recommendations: asArray<PlantRecommendation>(row.plant_recommendations),
-            previewVersions: rawPreviewVersions.map((version, index) => ({
-              ...version,
-              imageUrl: index === 0 && previewImageUrl ? previewImageUrl : version.imageUrl,
-            })),
-            seasonalPreviewVersions: asArray<SeasonalPreviewVersion>(row.seasonal_preview_versions),
-          };
-        })
-      );
-
-      if (!cancelled) {
-        setSavedPlans(plans);
         setIsLoadingSaved(false);
       }
     };
@@ -155,7 +187,7 @@ export default function ProjectsPage() {
     return () => {
       cancelled = true;
     };
-  }, [t.projects.draft, t.projects.draftDesc, user]);
+  }, [setUser, t.projects.draft, t.projects.draftDesc, user]);
 
   const openSavedPlan = (plan: SavedGardenPlan) => {
     setPhoto(plan.photoUrl);
@@ -171,7 +203,7 @@ export default function ProjectsPage() {
     setPreviewVersions(plan.previewVersions);
     setSeasonalPreviewVersions(plan.seasonalPreviewVersions);
     setPreviewFeedback(null);
-    setCurrentStep(7);
+    setCurrentStep(6);
     router.push('/summary');
   };
 
@@ -197,7 +229,7 @@ export default function ProjectsPage() {
               </div>
 
               {savedError ? (
-                <OneKeyCard className="p-5 text-sm font-semibold text-red-100">{t.projects.savedLoadFailed}</OneKeyCard>
+                <OneKeyCard className="p-5 text-sm font-semibold text-app-danger">{t.projects.savedLoadFailed}</OneKeyCard>
               ) : savedPlans.length > 0 ? (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {savedPlans.map((plan) => (
@@ -213,7 +245,7 @@ export default function ProjectsPage() {
                             className="aspect-[4/3] w-full rounded-2xl object-cover"
                           />
                         ) : (
-                          <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] text-app-primary">
+                          <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-app-border/[0.10] bg-app-border/[0.04] text-app-primary">
                             {t.projects.inProgress}
                           </div>
                         )}
@@ -253,7 +285,7 @@ export default function ProjectsPage() {
                 {latestImage ? (
                   <Image src={latestImage} alt="Latest garden design" width={960} height={720} unoptimized className="aspect-[4/3] w-full rounded-2xl object-cover" />
                 ) : (
-                  <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-white/10 bg-white/[0.08] text-app-primary">
+                  <div className="flex aspect-[4/3] items-center justify-center rounded-2xl border border-app-border/[0.10] bg-app-border/[0.04] text-app-primary">
                     {t.projects.inProgress}
                   </div>
                 )}

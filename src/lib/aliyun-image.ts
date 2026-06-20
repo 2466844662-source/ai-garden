@@ -17,6 +17,11 @@ export function isAliyunImageEditConfigured(): boolean {
   return Boolean(API_KEY && API_KEY !== 'your_dashscope_api_key_here');
 }
 
+export function getAliyunImageEditConfigError() {
+  if (!isAliyunImageEditConfigured()) return 'DashScope API key is not configured.';
+  return null;
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -57,14 +62,18 @@ async function pollDashScopeTask(taskId: string): Promise<string | null> {
 
 export async function generateAliyunEditedGardenImage({
   baseImage,
+  maskImage,
   prompt,
 }: {
   baseImage?: string | null;
+  maskImage?: string | null;
   prompt: string;
 }): Promise<string | null> {
-  if (!isAliyunImageEditConfigured() || !baseImage?.startsWith('data:image')) return null;
+  if (!isAliyunImageEditConfigured()) throw new Error('DashScope API key is not configured.');
+  if (!baseImage?.startsWith('data:image')) throw new Error('No uploaded source image was provided for image editing.');
 
   try {
+    const hasMask = Boolean(maskImage?.startsWith('data:image'));
     const response = await fetch(DASHSCOPE_IMAGE_EDIT_URL, {
       method: 'POST',
       headers: {
@@ -75,9 +84,10 @@ export async function generateAliyunEditedGardenImage({
       body: JSON.stringify({
         model: IMAGE_EDIT_MODEL,
         input: {
-          function: 'description_edit',
+          function: hasMask ? 'description_edit_with_mask' : 'description_edit',
           prompt,
           base_image_url: normalizeDataUrl(baseImage),
+          ...(hasMask ? { mask_image_url: normalizeDataUrl(maskImage!) } : {}),
         },
         parameters: {
           n: 1,
@@ -85,13 +95,16 @@ export async function generateAliyunEditedGardenImage({
       }),
     });
 
-    if (!response.ok) throw new Error(`DashScope image edit failed: ${response.status}`);
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`DashScope image edit failed: ${response.status} ${detail.slice(0, 240)}`);
+    }
     const data = (await response.json()) as DashScopeTaskResponse;
     const taskId = data.output?.task_id;
     if (!taskId) throw new Error(data.message || 'DashScope image edit did not return task_id.');
     return pollDashScopeTask(taskId);
   } catch (error) {
     console.error('Aliyun image edit error:', error);
-    return null;
+    throw error;
   }
 }

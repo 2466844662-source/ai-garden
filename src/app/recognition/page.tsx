@@ -77,7 +77,7 @@ export default function RecognitionPage() {
                   </div>
                   <div className="flex flex-wrap gap-2 sm:max-w-56 sm:justify-end">
                     {sceneAnalysis.existingFeatures.map((feature) => (
-                      <span key={feature} className="rounded-full border border-white/10 bg-white/10 px-3 py-1 text-xs font-bold text-app-muted">{feature}</span>
+                      <span key={feature} className="rounded-full border border-app-border/[0.10] bg-app-border/[0.04] px-3 py-1 text-xs font-bold text-app-muted">{feature}</span>
                     ))}
                   </div>
                 </div>

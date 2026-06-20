@@ -1,0 +1,258 @@
+# Garden AI v1 API 规范
+
+> 状态：v1 后端契约已实现；等待 Supabase 与真实供应商集成验收
+> Base URL：同源 `/api/v1`
+> 格式：`application/json`，资产正文通过 Supabase signed upload 直传
+
+本规范只覆盖 v1 可信设计闭环。养护、趋势、商业、社区、3D 和园丁服务将在对应版本稳定后另行定义接口，范围见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)。
+
+## 1. 通用约定
+
+### 1.1 身份
+
+除特别说明外，所有 v1 接口要求有效 Supabase session。身份只从服务端 cookie/session 获取；请求中的用户 ID 不参与授权。
+
+### 1.2 错误
+
+```ts
+interface ApiError {
+  code: string;
+  message: string;
+  requestId: string;
+  details?: Record<string, unknown>;
+}
+
+interface ErrorResponse {
+  error: ApiError;
+}
+```
+
+| HTTP | 使用场景 |
+| --- | --- |
+| `400` | JSON 无法解析或基础请求格式错误 |
+| `401` | 未登录或 session 失效 |
+| `403` | 无权访问项目、任务或资产 |
+| `404` | 资源不存在，或为避免泄露所有权而隐藏资源 |
+| `409` | 幂等冲突、状态冲突、项目数量达到 5 个 |
+| `413` | 文件、请求体或数组超过限制 |
+| `422` | Zod 语义校验失败、非法坐标或植物引用 |
+| `429` | 每日额度或短期速率限制 |
+| `502` | 主备供应商均失败或返回无效内容 |
+| `504` | 生成任务超时 |
+
+所有错误必须有 request ID。错误体不得包含密钥、图片、signed URL、完整 prompt、邮箱、备注或供应商原始敏感响应。
+
+### 1.3 幂等
+
+生成请求必须发送 `Idempotency-Key`。同一用户和相同 key 返回原任务；相同 key 对应不同 request hash 时返回 `409 IDEMPOTENCY_CONFLICT`。
+
+### 1.4 输入限制
+
+- Zod schema 默认拒绝未知关键字段。
+- 百分比坐标必须在 0-100。
+- 原始图片最大 10 MB、最长边 4096px；标准化后最长边 2048px。
+- `plantId` 必须来自项目推荐或选中概念。
+- 任何校验失败都必须发生在调用付费供应商之前。
+
+## 2. 共享类型
+
+```ts
+type GenerationStatus = 'reserved' | 'processing' | 'succeeded' | 'failed' | 'expired';
+type ImageProvider = 'openai' | 'dashscope';
+
+interface GenerationResult {
+  jobId: string;
+  projectId: string;
+  status: GenerationStatus;
+  provider?: ImageProvider;
+  usedFallback: boolean;
+  imagePath?: string;
+  imageUrl?: string; // 短期 signed URL，仅状态查询时返回
+  quotaRemaining: number;
+  credibility: 'high';
+  error?: ApiError;
+}
+
+interface QuotaState {
+  date: string; // America/Los_Angeles YYYY-MM-DD
+  limit: 3;
+  succeeded: number;
+  reserved: number;
+  remaining: number;
+}
+```
+
+## 3. 项目接口
+
+### `POST /api/v1/projects`
+
+创建认证用户的草稿项目，并原子检查 5 个项目上限。
+
+请求：
+
+```ts
+{ title?: string; draftVersion: 1 }
+```
+
+响应 `201`：
+
+```ts
+{ project: { id: string; status: 'draft'; title: string; createdAt: string; updatedAt: string } }
+```
+
+达到上限返回 `409 PROJECT_LIMIT_REACHED`。历史项目已超过 5 个时不删除数据，只拒绝新建。
+
+### `PATCH /api/v1/projects/:projectId`
+
+保存结构化设计上下文。请求可包含位置、气候、偏好、场景、识别植物、推荐、概念、透视、点位、分析和 render plan。图片字段只能提交已授权的 Storage path，不能提交 data URL 或任意 URL。
+
+使用 `updatedAt` 做乐观并发；版本过期返回 `409 PROJECT_VERSION_CONFLICT`。
+
+### `DELETE /api/v1/projects/:projectId`
+
+删除项目、关联生成任务和 `{userId}/{projectId}/` 下全部资产。成功返回 `204`。部分清理失败时返回可重试错误并保留删除审计记录。
+
+## 4. 资产接口
+
+### `POST /api/v1/projects/:projectId/assets`
+
+为私有 Storage 签发受控上传信息。
+
+```ts
+interface AssetUploadRequest {
+  kind: 'original' | 'mask';
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  sizeBytes: number;
+  width: number;
+  height: number;
+  checksum: string;
+}
+```
+
+响应 `201`：
+
+```ts
+{ path: string; uploadToken: string; expiresAt: string }
+```
+
+服务端生成路径 `{userId}/{projectId}/{kind}/{uuid}`，客户端不能指定完整路径。上传完成后，项目 PATCH 保存 path；生成前服务端再次验证所有权、MIME、尺寸和解码。
+
+## 5. 生成接口
+
+### `POST /api/v1/generations`
+
+校验项目、原图、蒙版、点位、render plan、额度和幂等键，并创建额度占位。
+
+```ts
+interface CreateGenerationRequest {
+  projectId: string;
+  feedback?: { rating: 'love' | 'okay' | 'revise'; reasons: string[]; notes: string };
+}
+```
+
+响应 `201`：
+
+```ts
+{ generation: GenerationResult; quota: QuotaState }
+```
+
+同一幂等请求返回 `200` 和原任务。额度不足返回 `429 DAILY_GENERATION_LIMIT`。此时尚未扣除成功额度，但活跃任务占用临时名额。
+
+### `POST /api/v1/generations/:jobId/run`
+
+把 `reserved` 任务改为 `processing` 并执行：OpenAI -> 可重试错误时 DashScope 一次 -> Sharp 合成 -> 验证 -> Storage -> 成功确认额度。
+
+供应商切换规则：
+
+- 自动切换：超时、429、供应商 5xx。
+- 不切换：请求/图片错误、401/403、内容拒绝、所有权错误。
+- 最多切换一次，不调用 Stability 或智谱。
+
+成功返回 `200 GenerationResult`。失败任务变为 `failed` 并释放占位。超时变为 `expired`，返回 `504`。
+
+### `GET /api/v1/generations/:jobId`
+
+查询任务、短期 signed result URL 和当前额度。只能读取本人任务。刷新页面时用它恢复状态；v1 不提供后台任务列表或通知。
+
+## 6. 植物识别
+
+### `POST /api/v1/plant-identification`
+
+认证服务端代理 PlantNet。使用 multipart 或已验证的本人原图 path，返回带置信度的候选结果。失败不阻断设计流程，用户可跳过。
+
+```ts
+{ plants: Array<{ id: string; commonName: string; scientificName: string; score: number }> }
+```
+
+不得在浏览器暴露 PlantNet key。结果必须标记为候选，不得自动认定为现场事实。
+
+## 7. 账号删除
+
+### `DELETE /api/v1/account`
+
+要求有效且近期的 session，以及确认体：
+
+```ts
+{ confirmation: 'DELETE' }
+```
+
+按顺序删除 Storage、生成任务、项目、用户资料和 Supabase Auth 用户。成功返回 `204`；接口必须可安全重试并记录不含敏感内容的审计状态。
+
+## 8. 旧接口迁移
+
+### 当前状态
+
+- `/api/v1/projects*`、`/api/v1/generations*`、`/api/v1/plant-identification` 和 `/api/v1/account` 已实现。
+- `POST /api/garden-analysis` 仍为迁移期智谱/本地 fallback 分析。
+- `POST /api/garden-preview` 仍为迁移期接口，已返回 deprecation 与 successor headers；正式 `/api/v1` 链不会调用 Stability、智谱或 placeholder。
+
+### v1 要求
+
+- 前端在公开发布前停止调用两个旧接口。
+- 正式生成改用 `/api/v1/generations*`。
+- 可保留本地确定性分析作为浏览器领域逻辑，但付费 AI 必须认证和受配额保护。
+- 旧接口在迁移期返回 deprecation header，发布前删除或明确禁用。
+
+## 9. 环境变量
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SITE_URL=
+
+SUPABASE_SERVICE_ROLE_KEY=
+OPENAI_API_KEY=
+OPENAI_IMAGE_MODEL=
+DASHSCOPE_API_KEY=
+DASHSCOPE_IMAGE_EDIT_MODEL=
+PLANTNET_API_KEY=
+
+SENTRY_DSN=
+NEXT_PUBLIC_SENTRY_DSN=
+POSTHOG_KEY=
+NEXT_PUBLIC_POSTHOG_KEY=
+NEXT_PUBLIC_POSTHOG_HOST=
+```
+
+启动时通过环境 schema 校验。服务端密钥缺失时，生产环境应启动失败；开发模式可明确禁用对应能力，但不能静默返回正式效果图。
+
+## 10. 测试映射
+
+- 项目/资产：`V1-DATA-*`、`V1-ASSET-*`、`V1-PROJ-*`。
+- 生成与额度：`V1-GEN-*`、`V1-QA-002`、`V1-QA-006`。
+- PlantNet：`V1-PLANT-001`、`V1-PLANT-005`。
+- 身份和删除：`V1-AUTH-*`、`V1-OBS-007`、`V1-QA-003`。
+
+完整任务见 [V1_TASKS.md](./V1_TASKS.md)。
+
+## 11. 后续版本接口边界
+
+未来能力不得无版本治理地追加到现有生成请求。预计按领域增加：
+
+- 养护：花园植物、任务、任务事件、通知偏好和周报。
+- 趋势与购买：区域榜单、报价、商家、库存和渠道点击。
+- 社区：公开项目、帖子、评论、举报和审核。
+- 3D：扫描任务、场景资产、场景版本和 GPU 任务状态。
+- 园丁服务：专业资料、服务请求和报价。
+
+新增契约必须先明确身份、隐私、数据来源、幂等、删除和速率限制，再进入实现。

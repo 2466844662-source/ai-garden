@@ -57,6 +57,10 @@ ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS scene_analysis JSONB DE
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS design_concept JSONB DEFAULT '{}';
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS garden_analysis JSONB DEFAULT '{}';
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS planting_placements JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS identified_plants JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS selected_plants JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS plant_recommendations JSONB DEFAULT '[]';
+ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preview_image_url TEXT;
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preview_source_type TEXT;
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS preview_versions JSONB DEFAULT '[]';
 ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS seasonal_preview_versions JSONB DEFAULT '[]';
@@ -67,6 +71,10 @@ ALTER TABLE public.garden_plans ADD COLUMN IF NOT EXISTS source_metadata JSONB D
 -- 4. Enable Row Level Security
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.garden_plans ENABLE ROW LEVEL SECURITY;
+
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.user_profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.garden_plans TO authenticated;
 
 -- 5. RLS Policies
 
@@ -90,21 +98,26 @@ CREATE POLICY "Users can insert own profile"
 DROP POLICY IF EXISTS "Users can view own garden plans" ON public.garden_plans;
 CREATE POLICY "Users can view own garden plans"
   ON public.garden_plans FOR SELECT
+  TO authenticated
   USING (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Users can create garden plans" ON public.garden_plans;
 CREATE POLICY "Users can create garden plans"
   ON public.garden_plans FOR INSERT
+  TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Users can update own garden plans" ON public.garden_plans;
 CREATE POLICY "Users can update own garden plans"
   ON public.garden_plans FOR UPDATE
-  USING (auth.uid() = user_id);
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Users can delete own garden plans" ON public.garden_plans;
 CREATE POLICY "Users can delete own garden plans"
   ON public.garden_plans FOR DELETE
+  TO authenticated
   USING (auth.uid() = user_id);
 
 -- 6. Private image storage for original uploads and generated previews

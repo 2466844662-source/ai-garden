@@ -22,9 +22,9 @@ export function OneKeyCard({
   return (
     <div
       className={`surface-card ${
-        interactive ? 'transition-colors duration-200 hover:border-app-primary/[0.45] hover:bg-white/10' : ''
+        interactive ? 'transition-colors duration-200 hover:border-app-primary/[0.35] hover:bg-white' : ''
       } ${
-        selected ? 'border-app-primary bg-app-primary/[0.12] ring-2 ring-app-primary/20 animate-reveal' : ''
+        selected ? 'border-app-primary bg-app-primary/[0.08] ring-2 ring-app-primary/15 animate-reveal' : ''
       } ${className}`}
       {...props}
     />
@@ -41,8 +41,8 @@ export function OneKeyChoice({
     <button
       className={`min-h-11 rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition-colors duration-200 ${
         selected
-          ? 'border-app-primary bg-app-primary/[0.12] text-app-text ring-2 ring-app-primary/20'
-          : 'border-white/[0.15] bg-white/[0.08] text-app-muted hover:border-app-primary hover:bg-white/10 hover:text-app-text'
+          ? 'border-app-primary bg-app-primary/[0.08] text-app-text ring-2 ring-app-primary/15'
+          : 'border-app-border/[0.12] bg-app-surface text-app-muted hover:border-app-primary/45 hover:bg-white hover:text-app-text'
       } ${className}`}
       aria-pressed={selected}
       {...props}

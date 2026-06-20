@@ -1,222 +1,102 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { IconGlyph } from '@/components/EditorialUI';
 import { createClient } from '@/lib/supabase/client';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
 
-type AuthMode = 'login' | 'phone' | 'signup';
+function safeNext(value: string | null) {
+  return value && value.startsWith('/') && !value.startsWith('//') ? value : '/preview';
+}
+
+function getAuthErrorMessage(error: unknown, lang: string) {
+  const message = error instanceof Error ? error.message : String(error || '');
+  if (message === 'Load failed' || message.includes('Failed to fetch')) {
+    return lang === 'zh' ? '登录服务暂时无法连接，请稍后重试。' : 'The sign-in service is unavailable. Please try again.';
+  }
+  return message;
+}
 
 function AuthForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirect') || '/';
+  const next = safeNext(searchParams.get('next') || searchParams.get('redirect'));
   const t = useT();
-
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [lang] = useLang();
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('');
-  const [code, setCode] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [sent, setSent] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const checkSession = async () => {
       const supabase = createClient();
       if (!supabase) return;
       const { data: { session } } = await supabase.auth.getSession();
-      if (session) router.push(redirectTo);
+      if (session) router.replace(next);
     };
-    checkSession();
-  }, [router, redirectTo]);
+    void checkSession();
+  }, [next, router]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setLoading(true);
     setMessage(null);
     try {
       const supabase = createClient();
-      if (!supabase) {
-        // Offline mode — just simulate login
-        setMessage({ type: 'success', text: mode === 'signup' ? t.auth.checkEmail : t.common.success });
-        setLoading(false);
-        return;
-      }
-      if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({
-          email, password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-        });
-        if (error) throw new Error(error.message);
-        setMessage({ type: 'success', text: t.auth.checkEmail });
-      } else if (mode === 'phone') {
-        // Phone auth would need an SMS provider configured
-        setMessage({ type: 'error', text: 'Phone login requires SMS provider configuration.' });
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw new Error(error.message);
-        router.push(redirectTo);
-        router.refresh();
-      }
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message || t.auth.authError });
+      if (!supabase) throw new Error(lang === 'zh' ? '本地环境尚未配置 Supabase Magic Link。' : 'Supabase Magic Link is not configured in this environment.');
+      sessionStorage.setItem('garden-ai-draft-return-v1', next);
+      const callback = new URL('/auth/callback', window.location.origin);
+      callback.searchParams.set('next', next);
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: callback.toString(), shouldCreateUser: true },
+      });
+      if (error) throw error;
+      setSent(true);
+    } catch (error) {
+      setMessage(getAuthErrorMessage(error, lang) || t.auth.authError);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSendCode = () => {
-    setMessage(null);
-    if (!phone || phone.length < 8) {
-      setMessage({ type: 'error', text: 'Please enter a valid phone number.' });
-      return;
-    }
-    setCodeSent(true);
-    setMessage({ type: 'success', text: 'Verification code sent! (Demo mode)' });
-  };
-
-  const handleOAuth = async (provider: string) => {
-    setLoading(true);
-    setMessage(null);
-    if (provider === 'wechat' || provider === 'qq') {
-      setMessage({ type: 'error', text: `${provider === 'wechat' ? 'WeChat' : 'QQ'} login requires app registration. Coming soon!` });
-      setLoading(false);
-      return;
-    }
-    const supabase = createClient();
-    if (!supabase) {
-      setMessage({ type: 'error', text: 'OAuth requires Supabase configuration.' });
-      setLoading(false);
-      return;
-    }
-    await supabase.auth.signInWithOAuth({
-      provider: provider as any,
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${redirectTo}` },
-    });
-  };
+  if (sent) {
+    return (
+      <div className="editorial-card p-6 text-center sm:p-8" role="status" aria-live="polite">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-app-primary/[0.10] text-app-primary">
+          <IconGlyph name="check" />
+        </span>
+        <h1 className="mt-5 text-2xl font-semibold text-app-text">{lang === 'zh' ? '查看你的邮箱' : 'Check your email'}</h1>
+        <p className="mt-2 text-sm leading-6 text-app-muted">
+          {lang === 'zh' ? `登录链接已发送至 ${email}。打开链接后会回到当前花园草稿。` : `We sent a sign-in link to ${email}. It will return you to your current garden draft.`}
+        </p>
+        <button type="button" onClick={() => { setSent(false); setMessage(null); }} className="btn-secondary mt-6 w-full">
+          {lang === 'zh' ? '更换邮箱' : 'Use a different email'}
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="editorial-card p-5 sm:p-8">
-      {/* Mode tabs */}
-      <div className="mb-8 flex rounded-2xl bg-app-border/10 p-1">
-        {(['login', 'phone', 'signup'] as const).map((m) => (
-          <button key={m} onClick={() => { setMode(m); setMessage(null); setCodeSent(false); }}
-            className={`min-h-11 flex-1 rounded-xl px-2 text-sm font-semibold transition-colors ${
-              mode === m ? 'bg-white/10 text-app-primary shadow-glass-sm' : 'text-app-muted hover:bg-white/10 hover:text-app-text'
-            }`}>
-            {m === 'login' ? t.auth.signIn : m === 'phone' ? t.auth.phoneLogin : t.auth.signUp}
-          </button>
-        ))}
-      </div>
-
-      {message && (
-        <div role={message.type === 'error' ? 'alert' : 'status'} aria-live="polite" className={`mb-6 ${message.type === 'error' ? 'status-error' : 'status-success'}`}>
-          {message.text}
+    <div className="editorial-card p-6 sm:p-8">
+      <p className="section-eyebrow">{lang === 'zh' ? '保存并生成' : 'Save and generate'}</p>
+      <h1 className="mt-2 text-3xl font-semibold leading-tight text-app-text">{lang === 'zh' ? '用邮箱继续' : 'Continue with email'}</h1>
+      <p className="mt-3 text-sm leading-6 text-app-muted">
+        {lang === 'zh' ? '我们只使用安全登录链接。登录后会恢复你已完成的照片、偏好、蒙版和点位。' : 'We use a secure magic link. Your photo, preferences, mask, and placements stay in this draft.'}
+      </p>
+      {message && <div className="status-error mt-5" role="alert">{message}</div>}
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div>
+          <label htmlFor="email" className="mb-2 block text-sm font-semibold text-app-text">{t.auth.email}</label>
+          <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t.auth.emailPlaceholder} required className="input-field" />
         </div>
-      )}
-
-      {/* Email / Password form */}
-      {mode !== 'phone' && (
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="email" className="mb-2 block text-sm font-semibold text-app-text">{t.auth.email}</label>
-            <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              placeholder={t.auth.emailPlaceholder} required
-              className="input-field" />
-          </div>
-          <div>
-            <label htmlFor="password" className="mb-2 block text-sm font-semibold text-app-text">{t.auth.password}</label>
-            <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              placeholder={t.auth.passwordPlaceholder} required minLength={6}
-              className="input-field" />
-          </div>
-          <button type="submit" disabled={loading}
-            className="btn-primary w-full">
-            {loading ? (
-              <span className="flex items-center justify-center gap-2">
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                {mode === 'login' ? t.auth.signingIn : t.auth.creatingAccount}
-              </span>
-            ) : mode === 'login' ? t.auth.signIn : t.auth.createAccount}
-          </button>
-        </form>
-      )}
-
-      {/* Phone form */}
-      {mode === 'phone' && (
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="phone" className="mb-2 block text-sm font-semibold text-app-text">{t.auth.phoneLogin}</label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
-                placeholder={t.auth.phonePlaceholder} required
-                className="input-field flex-1" />
-              <button type="button" onClick={handleSendCode} disabled={codeSent}
-                className="btn-secondary whitespace-nowrap text-sm">
-                {codeSent ? t.common.success : t.auth.sendCode}
-              </button>
-            </div>
-          </div>
-          <div>
-            <label htmlFor="code" className="mb-2 block text-sm font-semibold text-app-text">{t.auth.codePlaceholder}</label>
-            <input id="code" type="text" value={code} onChange={(e) => setCode(e.target.value)}
-              placeholder={t.auth.codePlaceholder} required maxLength={6}
-              className="input-field" />
-          </div>
-          <button type="submit" disabled={loading || !codeSent}
-            className="btn-primary w-full">
-            {loading ? (
-              <span className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                {t.auth.signingIn}
-              </span>
-            ) : t.auth.signIn}
-          </button>
-        </form>
-      )}
-
-      {/* OAuth divider */}
-      <div className="my-6 flex items-center gap-4">
-        <div className="h-px flex-1 bg-app-border/20" />
-        <span className="text-xs font-medium text-app-muted">{t.auth.orContinueWith}</span>
-        <div className="h-px flex-1 bg-app-border/20" />
-      </div>
-
-      {/* OAuth buttons */}
-      <div className="space-y-3">
-        {/* WeChat */}
-        <button onClick={() => handleOAuth('wechat')} disabled={loading}
-          className="btn-secondary w-full text-sm text-app-text">
-          <Image src="/wechat-logo.jpeg" className="h-5 w-5 object-contain" alt="WeChat" width={20} height={20} />
-          WeChat
+        <button type="submit" disabled={loading || !email.trim()} className="btn-primary w-full">
+          {loading ? (lang === 'zh' ? '正在发送…' : 'Sending…') : (lang === 'zh' ? '发送登录链接' : 'Send magic link')}
         </button>
-
-        {/* QQ */}
-        <button onClick={() => handleOAuth('qq')} disabled={loading}
-          className="btn-secondary w-full text-sm text-app-text">
-          <Image src="/qq-logo.png" className="h-5 w-5 object-contain" alt="QQ" width={20} height={20} />
-          QQ
-        </button>
-
-        {/* Google */}
-        <button onClick={() => handleOAuth('google')} disabled={loading}
-          className="btn-secondary w-full text-sm text-app-text">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-app-text">G</span>
-          Google
-        </button>
-
-        {/* GitHub */}
-        <button onClick={() => handleOAuth('github')} disabled={loading}
-          className="btn-secondary w-full text-sm text-app-text">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-app-text text-xs font-semibold text-white">GH</span>
-          GitHub
-        </button>
-      </div>
+      </form>
     </div>
   );
 }
@@ -224,31 +104,16 @@ function AuthForm() {
 export default function AuthPage() {
   const t = useT();
   return (
-    <div className="flex min-h-dvh items-center justify-center px-4 py-12" style={{ paddingTop: 'calc(3rem + env(safe-area-inset-top))', paddingBottom: 'calc(3rem + env(safe-area-inset-bottom))' }}>
+    <main className="flex min-h-dvh items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="mb-4">
-          <Link href="/" className="btn-ghost -ml-4 text-sm">
-            <IconGlyph name="arrow-left" className="h-4 w-4" />
-            {t.common.back}
-          </Link>
-        </div>
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-2xl px-3 text-xl font-semibold text-app-text">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-app-primary/[0.15] text-app-primary">
-              <IconGlyph name="leaf" className="h-5 w-5" />
-            </span>
-            {t.header.gardenAI}
-          </Link>
-        </div>
-        <Suspense fallback={
-          <div className="editorial-card flex h-64 items-center justify-center p-8" role="status" aria-live="polite">
-            <div className="w-8 h-8 border-2 border-garden-600 border-t-transparent rounded-full animate-spin" />
-          </div>
-        }>
-          <AuthForm />
-        </Suspense>
+        <Link href="/" className="btn-ghost -ml-4 mb-5 text-sm"><IconGlyph name="arrow-left" />{t.common.back}</Link>
+        <Link href="/" className="mb-7 flex items-center justify-center gap-2 text-xl font-semibold text-app-text">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-app-primary/[0.15] text-app-primary"><IconGlyph name="leaf" /></span>
+          {t.header.gardenAI}
+        </Link>
+        <Suspense fallback={<div className="editorial-card h-72 animate-pulse" />}><AuthForm /></Suspense>
         <p className="mt-6 text-center text-xs leading-5 text-app-muted">{t.auth.terms}</p>
       </div>
-    </div>
+    </main>
   );
 }

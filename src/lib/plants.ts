@@ -27,6 +27,41 @@ type PlantDatabaseEntry = Plant & {
   displayNameEn: string;
 };
 
+type PlantMarketSignal = {
+  trendScore: number;
+  availabilityScore: number;
+};
+
+const defaultMarketSignal: PlantMarketSignal = {
+  trendScore: 5,
+  availabilityScore: 6,
+};
+
+const plantMarketSignals: Record<string, PlantMarketSignal> = {
+  ceanothus: { trendScore: 15, availabilityScore: 9 },
+  escalonia: { trendScore: 8, availabilityScore: 8 },
+  callistemon: { trendScore: 10, availabilityScore: 9 },
+  lavender: { trendScore: 16, availabilityScore: 14 },
+  california_poppy: { trendScore: 15, availabilityScore: 10 },
+  echinacea: { trendScore: 14, availabilityScore: 12 },
+  cosmos: { trendScore: 10, availabilityScore: 12 },
+  agapanthus: { trendScore: 9, availabilityScore: 13 },
+  rosemary: { trendScore: 15, availabilityScore: 14 },
+  sage: { trendScore: 14, availabilityScore: 13 },
+  thyme: { trendScore: 12, availabilityScore: 13 },
+  oregano: { trendScore: 9, availabilityScore: 12 },
+  aloe: { trendScore: 10, availabilityScore: 13 },
+  agave: { trendScore: 16, availabilityScore: 12 },
+  sedum: { trendScore: 12, availabilityScore: 12 },
+  echeveria: { trendScore: 9, availabilityScore: 12 },
+  fountain_grass: { trendScore: 13, availabilityScore: 11 },
+  blue_fescue: { trendScore: 12, availabilityScore: 11 },
+  carex: { trendScore: 13, availabilityScore: 8 },
+  olive: { trendScore: 14, availabilityScore: 10 },
+  crepe_myrtle: { trendScore: 8, availabilityScore: 12 },
+  jacaranda: { trendScore: 7, availabilityScore: 8 },
+};
+
 export const californiaPlants: Plant[] = [
   // === Shrubs ===
   {
@@ -619,9 +654,10 @@ export function generateRecommendations(
   const preferredStyle = preferences?.style.toLowerCase() || '';
   const preferredMaintenance = preferences?.maintenance;
 
-  // Score each plant by how well it matches the climate
+  // Score each plant by local fit first, then current market signals.
   const scored = recommended.map((plant) => {
     const enriched = enrichPlant(plant);
+    const marketSignal = plantMarketSignals[enriched.id] || defaultMarketSignal;
     const zone = getClimateZoneLabel(climateData);
     const zoneMatch = enriched.climateZone.some(
       (z) => zone.includes(z) || z.includes(zone.split(' ')[0])
@@ -643,6 +679,8 @@ export function generateRecommendations(
     if (maintenanceMatch) matchScore += 10;
     if (enriched.evergreen) matchScore += 4;
     if (enriched.bestMonths.length >= 3) matchScore += 4;
+    matchScore += marketSignal.trendScore;
+    matchScore += marketSignal.availabilityScore;
 
     // Bonus for companion compatibility with selected plants
     if (selectedPlants.length > 0) {

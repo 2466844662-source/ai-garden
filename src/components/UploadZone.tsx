@@ -44,12 +44,12 @@ export default function UploadZone({ onFileSelect, disabled }: UploadZoneProps) 
       aria-disabled={disabled}
       aria-label={t.upload.dragInactive}
       className={`editorial-card relative cursor-pointer overflow-hidden border-2 border-dashed p-8 text-center transition-colors duration-200 sm:p-12
-        ${isDragActive ? 'border-app-primary bg-app-primary/[0.12]' : 'border-white/20 hover:border-app-primary hover:bg-white/10'}
+        ${isDragActive ? 'border-app-primary bg-app-primary/[0.08]' : 'border-app-border/[0.16] hover:border-app-primary hover:bg-white'}
         ${disabled ? 'cursor-not-allowed opacity-55' : ''}`}
     >
       <input {...getInputProps()} aria-describedby={error ? 'upload-error' : undefined} />
       <div className="relative flex flex-col items-center gap-3">
-        <div className={`flex min-h-16 min-w-16 items-center justify-center rounded-full border border-white/10 ${isDragActive ? 'bg-app-primary text-app-primary-contrast' : 'bg-white/10 text-app-muted'}`}>
+        <div className={`flex min-h-16 min-w-16 items-center justify-center rounded-full border border-app-border/[0.10] ${isDragActive ? 'bg-app-primary text-app-primary-contrast' : 'bg-app-border/[0.04] text-app-muted'}`}>
           <IconGlyph name="upload" className={`h-8 w-8 ${isDragActive ? 'text-white' : 'text-app-muted'}`} />
         </div>
         {isDragActive ? (

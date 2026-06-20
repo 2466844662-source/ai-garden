@@ -39,6 +39,19 @@ function normalizeLayer(value: unknown): LayoutRole {
   return allowed.includes(value as LayoutRole) ? (value as LayoutRole) : 'mid';
 }
 
+function rowForLayer(layer: LayoutRole): NonNullable<PlantPlacement['row']> {
+  if (layer === 'background') return 'back';
+  if (layer === 'edge' || layer === 'groundcover') return 'front';
+  return 'middle';
+}
+
+function patternForLayer(layer: LayoutRole): NonNullable<PlantPlacement['plantingPattern']> {
+  if (layer === 'focal') return 'single';
+  if (layer === 'edge') return 'edge-line';
+  if (layer === 'groundcover' || layer === 'mid') return 'drift';
+  return 'group';
+}
+
 function getRecommendationMap(recommendations: PlantRecommendation[]) {
   return new Map(recommendations.map((rec) => [rec.plant.id, rec]));
 }
@@ -48,18 +61,20 @@ function normalizePlacements(raw: RawPlacement[] | undefined, recommendations: P
   const fallback = buildFallbackAnalysis({ recommendations } as GardenAnalysisRequest).placements;
   if (!raw?.length) return fallback;
 
-  return raw
-    .map((placement, index) => {
+  const normalized: PlantPlacement[] = [];
+  raw.forEach((placement, index) => {
       const candidate = placement.plantId ? recommendationMap.get(placement.plantId) : undefined;
       const fallbackPlacement = fallback[index % fallback.length];
       const fallbackRec = fallbackPlacement ? recommendationMap.get(fallbackPlacement.plantId) : recommendations[index % recommendations.length];
       const rec = candidate || fallbackRec;
-      if (!rec) return null;
+      if (!rec) return;
       const spacing = Array.isArray(placement.spacingCm) && placement.spacingCm.length >= 2
         ? [Number(placement.spacingCm[0]) || 35, Number(placement.spacingCm[1]) || 45]
         : rec.plant.spacingCm || fallbackPlacement?.spacingCm || [35, 45];
 
-      return {
+      const layer = normalizeLayer(placement.layer || rec.plant.layoutRole);
+      const quantity = Math.max(1, Math.min(12, Math.round(Number(placement.quantity) || 1)));
+      normalized.push({
         code: placement.code || fallbackPlacement?.code || String.fromCharCode(65 + index),
         plantId: rec.plant.id,
         label: placement.label || rec.plant.chineseName || rec.plant.commonName,
@@ -67,14 +82,18 @@ function normalizePlacements(raw: RawPlacement[] | undefined, recommendations: P
         y: clampPercent(placement.y, fallbackPlacement?.y ?? 50),
         labelX: clampPercent(placement.labelX, placement.x ?? fallbackPlacement?.labelX ?? 50),
         labelY: clampPercent(placement.labelY, placement.y ?? fallbackPlacement?.labelY ?? 45),
-        layer: normalizeLayer(placement.layer || rec.plant.layoutRole),
-        quantity: Math.max(1, Math.min(12, Math.round(Number(placement.quantity) || 1))),
+        layer,
+        quantity,
         spacingCm: [spacing[0], spacing[1]] as [number, number],
+        matureSpreadCm: rec.plant.matureSpreadCm,
+        clusterRadius: Math.max(4, Math.min(14, Math.round(Math.sqrt(quantity) * 5))),
+        row: rowForLayer(layer),
+        plantingPattern: patternForLayer(layer),
         reason: placement.reason || fallbackPlacement?.reason || rec.reason,
-      };
-    })
-    .filter((placement): placement is PlantPlacement => Boolean(placement))
-    .slice(0, 8);
+      });
+    });
+
+  return normalized.slice(0, 8);
 }
 
 function extractJson(text: string): RawAnalysis | null {
@@ -116,6 +135,10 @@ export function buildFallbackAnalysis(brief: GardenAnalysisRequest): GardenAnaly
       layer: placement.role,
       quantity: placement.role === 'groundcover' || placement.role === 'edge' ? 5 : 1,
       spacingCm: placement.spacingCm,
+      matureSpreadCm: placement.matureSpreadCm,
+      clusterRadius: placement.role === 'groundcover' || placement.role === 'edge' ? 10 : 6,
+      row: rowForLayer(placement.role),
+      plantingPattern: patternForLayer(placement.role),
       reason: rec?.reason || 'Placed by local climate and layer rules.',
     };
   });
@@ -124,19 +147,19 @@ export function buildFallbackAnalysis(brief: GardenAnalysisRequest): GardenAnaly
   return {
     provider: 'local',
     configured: false,
-    sceneSummary: brief.sceneAnalysis?.designNotes || 'Use the uploaded garden photo and selected preferences as the base design context.',
-    designStrategy: `Use climate-suitable plants for ${zone}, with taller structure at the back, seasonal color in the middle, and low planting near paths.`,
+    sceneSummary: brief.sceneAnalysis?.designNotes || '以用户上传的花园照片和偏好作为空间设计基础，优先分析路径、围栏、种植区和日照。',
+    designStrategy: `根据 ${zone} 选择适合的植物：后排建立结构，中层增加季节色彩，路径边缘使用低矮植物保持通行清晰。`,
     placements,
     plantingSteps: [
-      { title: 'Prepare the bed', description: 'Clear weeds, keep existing healthy plants, and improve drainage before planting.' },
-      { title: 'Plant structure first', description: 'Place trees and shrubs before smaller flowering plants so the layout stays balanced.' },
-      { title: 'Finish with edge planting', description: 'Add groundcovers, mulch, and irrigation adjustments after the main plants are in place.' },
+      { title: '整理种植区', description: '先清理杂草和不需要的植物，保留健康成熟植物，并在种植前改善排水和土壤。' },
+      { title: '先种结构植物', description: '优先确定小乔木和灌木位置，再安排中层花草，让整体层次更稳定。' },
+      { title: '补齐边缘和覆盖', description: '最后加入地被、覆盖物和滴灌调整，让路径边缘更整洁，也减少后期维护。' },
     ],
     careSchedule: [
-      { period: 'First 30 days', tasks: ['Water deeply after planting.', 'Check soil moisture twice per week.', 'Replace displaced mulch around roots.'] },
-      { period: 'Seasonal', tasks: ['Prune after bloom.', 'Refresh mulch.', 'Reduce irrigation once plants are established.'] },
+      { period: '前 30 天', tasks: ['种植后深浇定根。', '每周检查 2 次土壤湿度。', '补回被冲散的覆盖物。'] },
+      { period: '季节维护', tasks: ['花后轻剪。', '补充覆盖物。', '植物成活后逐步减少浇水频率。'] },
     ],
-    warnings: ['Confirm final spacing and mature size before purchasing plants.'],
+    warnings: ['购买植物前再次确认成熟冠幅和最终间距。'],
     generatedAt: new Date().toISOString(),
   };
 }
@@ -162,6 +185,7 @@ function buildAnalysisPrompt(brief: GardenAnalysisRequest) {
 
   return [
     'You are a practical residential garden designer. Return JSON only, no markdown.',
+    'Write all human-readable JSON strings in Simplified Chinese.',
     'Do not identify individual existing plants. Focus on garden space, hardscape, sun exposure, planting zones, and where new plants should go.',
     'Use only plantId values from the candidate plant list for placements.',
     'Coordinates must be percentages from 0 to 100 for a top-down planting map: house/back at the top, path/front at the bottom.',

@@ -14,7 +14,7 @@ export function PageIntro({
   children?: ReactNode;
 }) {
   return (
-    <div className={`mb-7 ${align === 'center' ? 'mx-auto max-w-3xl text-center' : ''}`}>
+    <div className={`mb-6 ${align === 'center' ? 'mx-auto max-w-3xl text-center' : ''}`}>
       <p className="section-eyebrow">{eyebrow}</p>
       <h1 className="editorial-title mt-2">{title}</h1>
       {copy && <p className={`section-copy ${align === 'center' ? 'mx-auto' : ''}`}>{copy}</p>}

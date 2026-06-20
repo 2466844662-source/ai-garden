@@ -9,7 +9,7 @@ import { ActionBar, IconGlyph, PageIntro } from '@/components/EditorialUI';
 import UploadZone from '@/components/UploadZone';
 import { AILensOverlay } from '@/components/GardenStudioVisuals';
 import { useGardenStore } from '@/store/useGardenStore';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
 
 export default function UploadPage() {
   const router = useRouter();
@@ -36,8 +36,9 @@ export default function UploadPage() {
   const [preview, setPreview] = useState<string | null>(photoPreview);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const t = useT();
+  const [lang] = useLang();
 
-  useEffect(() => { setCurrentStep(2); }, [setCurrentStep]);
+  useEffect(() => { setCurrentStep(1); }, [setCurrentStep]);
 
   const handleFileSelect = (file: File) => {
     setSelectedFile(file);
@@ -93,7 +94,7 @@ export default function UploadPage() {
       <Header />
       <main className="page-shell animate-fade-in">
         <div className="flow-container">
-        <PageIntro eyebrow="Step 1" title={t.upload.title} copy={t.upload.subtitle} />
+        <PageIntro eyebrow={lang === 'zh' ? '第 1 步' : 'Step 1'} title={t.upload.title} copy={t.upload.subtitle} />
         {!preview ? (
           <UploadZone onFileSelect={handleFileSelect} />
         ) : (
@@ -115,11 +116,13 @@ export default function UploadPage() {
             <IconGlyph name="arrow-left" />
             {t.common.back}
           </Link>
-          <button onClick={handleContinue} disabled={!preview}
-            className="btn-primary">
-            {t.common.continue}
-            <IconGlyph name="arrow-right" />
-          </button>
+          <div className="text-right">
+            {!preview && <p className="mb-2 text-xs font-semibold text-app-muted">{lang === 'zh' ? '上传一张照片后才能继续' : 'Upload one photo to continue'}</p>}
+            <button onClick={handleContinue} disabled={!preview} className="btn-primary">
+              {t.common.continue}
+              <IconGlyph name="arrow-right" />
+            </button>
+          </div>
         </ActionBar>
         </div>
       </main>

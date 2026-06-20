@@ -3,7 +3,8 @@
 import Image from 'next/image';
 import { IconGlyph } from '@/components/EditorialUI';
 import { PlantMatchMeter } from '@/components/GardenStudioVisuals';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
+import { formatPlantSpacing, getPlantDisplayCopy } from '@/lib/plant-display';
 import type { IdentifiedPlant, PlantRecommendation } from '@/types';
 
 interface PlantCardProps {
@@ -22,9 +23,11 @@ export default function PlantCard({
   type = 'identification',
 }: PlantCardProps) {
   const t = useT();
+  const [lang] = useLang();
   const score = 'score' in plant ? plant.score : undefined;
-  const commonName = plant.commonName;
-  const chineseName = 'chineseName' in plant ? plant.chineseName : undefined;
+  const display = 'waterNeeds' in plant ? getPlantDisplayCopy(plant, lang) : null;
+  const commonName = display?.name || plant.commonName;
+  const secondaryName = display?.secondaryName;
   const scientificName = plant.scientificName;
   const valueLabel = (value: string) => {
     const labels: Record<string, string> = {
@@ -51,10 +54,10 @@ export default function PlantCard({
   return (
     <div
       className={`
-        surface-card relative flex items-start gap-4 overflow-hidden p-4 transition-colors duration-200 hover:border-app-primary/[0.45] hover:bg-white/10
+        surface-card relative flex items-start gap-4 overflow-hidden p-4 transition-colors duration-200 hover:border-app-primary/[0.35] hover:bg-white
         ${
           selected
-            ? 'border-app-primary bg-app-primary/[0.12] ring-2 ring-app-primary/20'
+            ? 'border-app-primary bg-app-primary/[0.08] ring-2 ring-app-primary/15'
             : selected === false
             ? 'opacity-70'
             : 'hover:border-app-primary/40'
@@ -63,7 +66,7 @@ export default function PlantCard({
     >
       {selected && <div className="absolute inset-y-0 left-0 w-1 bg-app-primary" />}
       {/* Plant image placeholder */}
-      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:h-20 sm:w-20">
+      <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-app-border/[0.10] bg-app-border/[0.04] sm:h-20 sm:w-20">
         {plant.imageUrl ? (
           <Image
             src={plant.imageUrl}
@@ -85,8 +88,8 @@ export default function PlantCard({
             <h4 className="truncate font-semibold text-app-text">
               {commonName}
             </h4>
-            {chineseName && (
-              <p className="text-sm text-app-muted">{chineseName}</p>
+            {secondaryName && (
+              <p className="text-sm text-app-muted">{secondaryName}</p>
             )}
             <p className="text-xs italic text-app-muted">{scientificName}</p>
           </div>
@@ -95,16 +98,24 @@ export default function PlantCard({
           )}
         </div>
 
-        {type === 'recommendation' && 'careTips' in plant && plant.careTips && (
+        {type === 'recommendation' && display?.description && (
           <p className="mt-1 line-clamp-2 text-sm text-app-muted">
-            {plant.careTips}
+            {display.description}
+          </p>
+        )}
+        {type === 'recommendation' && display?.careTips && (
+          <p className="mt-1 line-clamp-2 text-xs font-medium text-app-muted">
+            {display.careTips}
           </p>
         )}
         {type === 'recommendation' && 'waterNeeds' in plant && (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            <span className="rounded-full bg-cyan-200/[0.15] px-2 py-1 text-[11px] font-bold text-cyan-100">{valueLabel(plant.waterNeeds)} {t.values.water}</span>
-            <span className="rounded-full bg-amber-200/[0.15] px-2 py-1 text-[11px] font-bold text-amber-100">{valueLabel(plant.sunNeeds)} {t.values.sun}</span>
-            <span className="rounded-full bg-fuchsia-200/[0.15] px-2 py-1 text-[11px] font-bold text-fuchsia-100">{plant.height}</span>
+            <span className="rounded-full bg-blue-500/[0.08] px-2 py-1 text-[11px] font-bold text-blue-700">{valueLabel(plant.waterNeeds)} {t.values.water}</span>
+            <span className="rounded-full bg-amber-500/[0.08] px-2 py-1 text-[11px] font-bold text-amber-700">{valueLabel(plant.sunNeeds)} {t.values.sun}</span>
+            <span className="rounded-full bg-fuchsia-500/[0.08] px-2 py-1 text-[11px] font-bold text-fuchsia-700">{plant.height}</span>
+            {plant.spacingCm && (
+              <span className="rounded-full bg-app-primary/[0.15] px-2 py-1 text-[11px] font-bold text-app-primary">{formatPlantSpacing(plant.spacingCm, lang)}</span>
+            )}
             {plant.evergreen && (
               <span className="rounded-full bg-app-primary/[0.15] px-2 py-1 text-[11px] font-bold text-app-primary">{t.values.evergreen}</span>
             )}

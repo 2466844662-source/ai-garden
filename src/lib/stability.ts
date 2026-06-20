@@ -1,6 +1,6 @@
 import type { GardenPreviewRequest } from '@/types';
 import { seasonMeta } from '@/lib/seasons';
-import { getPlantSeasonalPrompt } from '@/lib/plants';
+import { buildGardenRenderPlan, renderPlanPromptLines } from '@/lib/render-plan';
 
 const STABILITY_URL =
   'https://api.stability.ai/v1/generation/stable-diffusion-3.5-flash/text-to-image';
@@ -75,12 +75,7 @@ function listOrFallback(values: Array<string | undefined>, fallback: string): st
 }
 
 export function buildGardenPreviewPrompt(brief: GardenPreviewRequest): string {
-  const selectedPlantIds = new Set(brief.selectedConcept?.plantIds || []);
-  const conceptPlants = brief.recommendations
-    .filter((rec) => selectedPlantIds.size === 0 || selectedPlantIds.has(rec.plant.id))
-    .slice(0, 7);
-  const fallbackPlants = brief.recommendations.slice(0, 7);
-  const plants = conceptPlants.length ? conceptPlants : fallbackPlants;
+  const renderPlan = buildGardenRenderPlan(brief);
   const existingPlants = brief.identifiedPlants
     .filter((plant) => plant.selected)
     .map((plant) => `${plant.commonName} (${plant.scientificName})`);
@@ -98,14 +93,12 @@ export function buildGardenPreviewPrompt(brief: GardenPreviewRequest): string {
     ? `Revision feedback: rating ${brief.feedback.rating}; adjust for ${listOrFallback(brief.feedback.reasons, 'general refinement')}; notes: ${brief.feedback.notes || 'none'}.`
     : 'First concept version.';
   const seasonPrompt = brief.season ? seasonMeta[brief.season].prompt : 'All-season hero version: balanced garden design at its most appealing moment.';
-  const plantDetails = plants.map((rec) => {
-    const plant = rec.plant;
-    const seasonalCue = brief.season ? ` ${getPlantSeasonalPrompt(plant, brief.season)}` : '';
-    return `${plant.commonName} (${plant.scientificName}), ${plant.type}, ${plant.waterNeeds} water, ${plant.sunNeeds} sun, colors ${plant.color.join('/')}.${seasonalCue}`;
-  });
+  const plantDetails = renderPlanPromptLines(renderPlan);
 
   return [
-    'Create a photorealistic garden design effect image for a real residential outdoor space.',
+    'Create one clean low-confidence concept reference image for a real residential outdoor space.',
+    'This is a fallback concept render, not the final install reference. It must still follow the planting plan below and must not invent extra plants.',
+    'The output must be a single camera photo only. Do not create a collage, split-screen, design board, poster, diagram, plan view, mood board, table, checklist, legend, plant label sheet, or before/after comparison.',
     `User context: ${brief.user ? 'signed-in homeowner garden design session' : 'guest homeowner garden design session'}.`,
     `Location and geography: ${location}.`,
     `Weather and climate: ${climate}.`,
@@ -117,24 +110,36 @@ export function buildGardenPreviewPrompt(brief: GardenPreviewRequest): string {
     `Color palette: ${listOrFallback(palette, 'layered greens with soft seasonal color')}. Plant mood: ${listOrFallback(brief.preferences?.plantMood || [], 'natural layered texture')}.`,
     `Avoid: ${listOrFallback(brief.preferences?.avoid || [], 'no clutter, no impractical exotic planting')}. Extra notes: ${brief.preferences?.extraNotes || 'none'}.`,
     `Preserve or work around existing plants: ${listOrFallback(existingPlants, 'no confirmed existing plants')}.`,
-    `Use these recommended plants prominently: ${listOrFallback(plantDetails, 'climate-appropriate shrubs, flowers, herbs, grasses, and small trees')}.`,
+    'Render plan constraints: use only the plants listed below; do not add species, trees, lawn shapes, flowers, pots, furniture, or hardscape that are not requested.',
+    `Allowed planting plan: ${listOrFallback(plantDetails, 'no render plan items available')}.`,
     brief.selectedConcept
       ? `Selected design concept: ${brief.selectedConcept.name}. ${brief.selectedConcept.description}`
       : 'Selected design concept: balanced garden plan.',
     seasonPrompt,
     feedback,
-    'Composition: wide-angle eye-level garden visualization, clear foreground path or planting edge, layered midground planting, realistic soil/mulch/hardscape, natural daylight.',
-    'Quality constraints: photorealistic, coherent scale, botanically plausible, no labels, no watermark, no people, no floating UI, no text in image.',
+    'Composition: eye-level garden visualization from one camera angle, clear foreground path or planting edge, layered midground planting based on the A/B/C placement plan, realistic soil/mulch/hardscape, natural daylight.',
+    'Quality constraints: photorealistic, coherent scale, botanically plausible, no labels, no signs, no watermark, no people, no floating UI, no text, no Chinese characters, no English words, no arrows, no colored markers, no letter labels, no infographic elements in image.',
   ].join(' ');
 }
 
 export function buildGardenImageEditPrompt(brief: GardenPreviewRequest): string {
-  const basePrompt = buildGardenPreviewPrompt(brief);
+  const renderPlan = buildGardenRenderPlan(brief);
+  const style = brief.selectedConcept?.style || brief.preferences?.style || 'natural low-maintenance garden';
+  const palette = brief.selectedConcept?.palette?.slice(0, 3).join(', ') || brief.preferences?.colors?.slice(0, 3).join(', ') || 'green, purple, white';
+  const planLines = renderPlanPromptLines(renderPlan);
+
   return [
-    'Edit the uploaded garden photo directly. Preserve the original camera angle, house, walls, fence, path, hardscape, shadows, and overall perspective.',
-    'Only improve the planting areas: add realistic climate-appropriate plant groups, mulch, edging, and subtle lighting where plausible.',
-    'Do not replace the whole scene. Do not invent a different property. Keep the before/after comparison recognizable.',
-    'No text, labels, UI, arrows, diagrams, people, watermark, or fantasy elements in the image.',
-    basePrompt,
+    'Edit this uploaded residential garden photo directly to create a realistic after-planting reference image.',
+    'This must look like the user actually installed the specified plants from the real plant database, not a fantasy garden or free creative redesign.',
+    'Keep the house, siding, windows, door, fence, path, shadows, camera angle, and perspective unchanged.',
+    'Only change the user-painted mask area: lawn, bare soil, or planting bed. Leave every unmasked pixel as close to the source photo as possible.',
+    'Do not add any plant species that are not listed in the render plan. Do not add extra trees, pots, furniture, water features, lights, paths, walls, labels, or decorations.',
+    `Garden style is ${style}, but the style must be subordinate to this exact planting plan.`,
+    `Render plan, by placement code: ${listOrFallback(planLines, 'no render plan items available')}.`,
+    'Respect each placement code as a spatial guide: background plants toward the rear, focal/main plants in the middle, edge and groundcover plants near the foreground or path edge.',
+    'Respect quantities, natural mature spread, and spacing; avoid impossible plant density and avoid oversized blooms.',
+    `Use a restrained ${palette} palette. Keep scale natural and photorealistic.`,
+    'Use realistic mulch or soil around the planted area where appropriate, with believable shadows and plant scale.',
+    'Do not repaint the building. Do not create mosaic, vertical stripes, texture artifacts, text, labels, arrows, UI, people, collage, split screen, or before/after layout.',
   ].join(' ');
 }

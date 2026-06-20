@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: 'Garden AI - Design Your Perfect Garden',
   description:
     'Upload a photo of your garden and get AI-powered planting suggestions, layout guidance, and redesign previews.',
+  icons: {
+    icon: '/garden-ai-logo.svg',
+    shortcut: '/garden-ai-logo.svg',
+    apple: '/garden-ai-logo.svg',
+  },
 };
 
 export const viewport = {

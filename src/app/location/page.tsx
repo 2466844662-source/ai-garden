@@ -39,7 +39,7 @@ export default function LocationPage() {
   const [showClimate, setShowClimate] = useState(false);
   const t = useT();
 
-  useEffect(() => { setCurrentStep(3); if (!photo) router.push('/upload'); }, [photo, router, setCurrentStep]);
+  useEffect(() => { setCurrentStep(2); if (!photo) router.push('/upload'); }, [photo, router, setCurrentStep]);
   useEffect(() => { if (location && climateData) setShowClimate(true); }, [location, climateData]);
 
   const handleDetectLocation = () => {
