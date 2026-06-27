@@ -5,7 +5,7 @@
 > 目标用户：美国加州家庭花园用户
 > 当前发布基线：v1 可信设计闭环
 
-相关文档：[PROJECT.md](./PROJECT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [GARDEN_RULES.md](./GARDEN_RULES.md) · [BACKLOG.md](./BACKLOG.md) · [V1_TASKS.md](./V1_TASKS.md)
+相关文档：[PROJECT.md](./PROJECT.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [GARDEN_RULES.md](./GARDEN_RULES.md) · [BACKLOG.md](./BACKLOG.md) · [V1_TASKS.md](./V1_TASKS.md) · [DEVELOPMENT_TRACKER.md](./DEVELOPMENT_TRACKER.md)
 
 ## 1. 长期产品定位
 

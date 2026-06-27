@@ -60,6 +60,54 @@ export function rectifyPoint(point: PlanPoint, matrix: number[] | null) {
   };
 }
 
+export function invertPerspectiveMatrix(matrix: number[] | null) {
+  if (!matrix) return null;
+  const [a, b, c, d, e, f, g, h] = matrix;
+  const full = [
+    [a, b, c],
+    [d, e, f],
+    [g, h, 1],
+  ];
+  const determinant =
+    full[0][0] * (full[1][1] * full[2][2] - full[1][2] * full[2][1]) -
+    full[0][1] * (full[1][0] * full[2][2] - full[1][2] * full[2][0]) +
+    full[0][2] * (full[1][0] * full[2][1] - full[1][1] * full[2][0]);
+  if (Math.abs(determinant) < 1e-9) return null;
+  const inv = [
+    [
+      (full[1][1] * full[2][2] - full[1][2] * full[2][1]) / determinant,
+      (full[0][2] * full[2][1] - full[0][1] * full[2][2]) / determinant,
+      (full[0][1] * full[1][2] - full[0][2] * full[1][1]) / determinant,
+    ],
+    [
+      (full[1][2] * full[2][0] - full[1][0] * full[2][2]) / determinant,
+      (full[0][0] * full[2][2] - full[0][2] * full[2][0]) / determinant,
+      (full[0][2] * full[1][0] - full[0][0] * full[1][2]) / determinant,
+    ],
+    [
+      (full[1][0] * full[2][1] - full[1][1] * full[2][0]) / determinant,
+      (full[0][1] * full[2][0] - full[0][0] * full[2][1]) / determinant,
+      (full[0][0] * full[1][1] - full[0][1] * full[1][0]) / determinant,
+    ],
+  ];
+  const scale = inv[2][2];
+  if (Math.abs(scale) < 1e-9) return null;
+  return [
+    inv[0][0] / scale,
+    inv[0][1] / scale,
+    inv[0][2] / scale,
+    inv[1][0] / scale,
+    inv[1][1] / scale,
+    inv[1][2] / scale,
+    inv[2][0] / scale,
+    inv[2][1] / scale,
+  ];
+}
+
+export function unrectifyPoint(point: PlanPoint, matrix: number[] | null) {
+  return rectifyPoint(point, invertPerspectiveMatrix(matrix));
+}
+
 export function rectifyMask(mask: PlantingMaskAnalysis | null, matrix: number[] | null) {
   if (!mask || !matrix) return mask;
   const samples = mask.samples

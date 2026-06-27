@@ -1,12 +1,12 @@
 # Garden AI v1 产品需求文档
 
 > 版本：1.0 目标基线
-> 状态：v1 后端代码完成，本地门禁通过；完整产品与生产验收进行中
+> 状态：v1 后端代码完成；v1.1 养护与趋势后端基线已实现；完整产品与生产验收进行中
 > 首发市场：美国加州
 > 主语言：英文
-> 更新日期：2026-06-20
+> 更新日期：2026-06-26
 
-相关文档：[ARCHITECTURE.md](./ARCHITECTURE.md) · [API_SPEC.md](./API_SPEC.md) · [GARDEN_RULES.md](./GARDEN_RULES.md) · [BACKLOG.md](./BACKLOG.md) · [V1_TASKS.md](./V1_TASKS.md) · [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)
+相关文档：[ARCHITECTURE.md](./ARCHITECTURE.md) · [API_SPEC.md](./API_SPEC.md) · [GARDEN_RULES.md](./GARDEN_RULES.md) · [BACKLOG.md](./BACKLOG.md) · [V1_TASKS.md](./V1_TASKS.md) · [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md) · [DEVELOPMENT_TRACKER.md](./DEVELOPMENT_TRACKER.md)
 
 ## 1. 产品定义
 
@@ -64,7 +64,7 @@ v1 解决三个问题：
 3. **植物方案**：系统按气候、光照、维护、水耗、预算和风格推荐植物。
 4. **空间确认**：用户绘制允许改变的蒙版，校准透视并确认种植点位。
 5. **生成前登录**：游客点击正式生成时进入 Magic Link，回调后恢复草稿。
-6. **可信编辑**：OpenAI Images 编辑原图；可重试错误时自动尝试一次 DashScope。
+6. **可信编辑**：当前生图效果调优阶段先使用原有千问/DashScope 图像编辑验证效果；正式上线前再切换为 GPT Image/OpenAI 主链，并保留 DashScope 作为可重试备用。
 7. **验证与保存**：服务端强制恢复蒙版外原图，验证结果后扣除额度并保存。
 8. **总结与项目**：用户查看植物、点位、施工步骤、养护、警告和效果图。
 
@@ -76,10 +76,12 @@ v1 解决三个问题：
 - 用户确认的种植蒙版。
 - 用户确认的植物点位。
 - 结构化 `GardenRenderPlan`。
-- OpenAI 或 DashScope 的图像编辑结果。
+- 当前调优阶段的千问/DashScope 图像编辑结果，或正式上线后的 GPT Image/OpenAI 图像编辑结果。
 - 服务端完成蒙版外原图合成与输出校验。
 
-OpenAI 是主供应商。只有超时、429 和服务端错误可以自动切换一次 DashScope。输入错误、认证错误和内容拒绝不得切换。
+当前 v1 生图质量改进只验证“效果图是否更接近种植示意图”，默认使用原有千问/DashScope 看效果，不在此阶段强制切换到 GPT Image。正式上线前必须完成 GPT Image/OpenAI 能力探针、同批样本对比和配置替换；上线形态为 OpenAI 主供应商，只有超时、429 和服务端错误可以自动切换一次 DashScope。输入错误、认证错误和内容拒绝不得切换。
+
+调优期本地运行可设置 `GARDEN_IMAGE_PROVIDER=dashscope` 强制使用千问/DashScope；未设置或设置为 `openai-primary` 时保持 OpenAI 主链、DashScope 备用链。
 
 Stability、智谱文生图和本地占位图不属于 v1 正式结果。正式生成失败时保留可执行点位图、显示原因并允许重试，不自动返回低可信概念图。
 
@@ -91,7 +93,7 @@ Stability、智谱文生图和本地占位图不属于 v1 正式结果。正式�
 - 加州位置、气候与植物推荐。
 - 可选植物识别和置信度提示。
 - 蒙版、透视、点位和 render plan。
-- OpenAI 主链、DashScope 备用链和可信合成。
+- 当前调优阶段使用千问/DashScope 验证生图质量；正式上线前完成 GPT Image/OpenAI 主链、DashScope 备用链和可信合成验收。
 - 每日额度、项目上限、幂等和费用保护。
 - 私有图片上传、项目保存、恢复和删除。
 - 隐私政策、分析授权和账号完整删除。
@@ -126,7 +128,9 @@ Stability、智谱文生图和本地占位图不属于 v1 正式结果。正式�
 
 ## 9. 当前状态与迁移说明
 
-截至 2026-06-19，v1 后端代码已经完成：`/api/v1` 项目、资产、生成、PlantNet 和账号删除接口，版本化 migration/RLS，原子项目与额度限制，OpenAI 主链、DashScope 单次备用、可信合成、资产校验、统一错误与日志清洗均已落地。`typecheck`、ESLint、12 个后端测试和生产构建通过。
+截至 2026-06-26，v1 后端代码已经完成：`/api/v1` 项目、资产、生成、PlantNet 和账号删除接口，版本化 migration/RLS，原子项目与额度限制，OpenAI 主链、DashScope 单次备用、可信合成、资产校验、统一错误与日志清洗均已落地。
+
+v1.1 后端基线已经完成本地实现：`/api/v1.1` 用户花园、植物档案、生命周期更新、养护任务生成、任务完成/跳过/延期/关闭、每周报告、通知偏好和加州趋势推荐接口已落地；新增 `user_gardens`、`garden_plants`、`care_tasks`、`care_events`、`notification_preferences`、`weekly_reports`、`trend_signals` 和 `regional_rankings` migration/RLS；养护规则引擎和趋势双分数/硬过滤有单元测试。当前本地门禁为 `typecheck`、ESLint、29 个测试和生产构建通过。
 
 公开发布仍未完成，剩余工作为：
 
@@ -136,6 +140,7 @@ Stability、智谱文生图和本地占位图不属于 v1 正式结果。正式�
 - 需要使用正式服务端凭据完成 OpenAI、DashScope、PlantNet smoke test；当前环境缺少 OpenAI、PlantNet 服务端密钥和 Supabase service role。
 - Sentry、PostHog、Privacy Policy、完整 E2E、两周试运行和 50 次生成审计尚未完成。
 - Preview 的新季节生成入口已移除；其他旧入口搜索与历史季节数据兼容 E2E 仍待前端收口。
+- v1.1 仍需在独立 Supabase 中执行 migration/RLS 验证、接入真实天气/趋势数据来源、实现前端 UI、通知投递、季节报告和人工策展后台。
 
 具体实施顺序和验收见 [V1_TASKS.md](./V1_TASKS.md)。
 

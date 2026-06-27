@@ -1,10 +1,10 @@
 # Garden AI v1 系统架构
 
-> 状态：v1 生产后端架构已实现并通过本地门禁；生产环境验证与前端迁移未完成。
+> 状态：v1 生产后端架构已实现并通过本地门禁；v1.1 养护与趋势后端基线已实现；生产环境验证与前端迁移未完成。
 
 ## 1. 总体架构
 
-Garden AI v1 保持 Next.js App Router 单体架构，部署于 Vercel。Supabase 提供 Auth、Postgres、Storage 和 RLS；OpenAI Images 是主图像编辑供应商，DashScope 是高可信备用供应商。
+Garden AI v1 保持 Next.js App Router 单体架构，部署于 Vercel。Supabase 提供 Auth、Postgres、Storage 和 RLS。当前生图效果调优阶段先使用原有千问/DashScope 图像编辑看效果；正式上线前再切换为 GPT Image/OpenAI 主图像编辑供应商，并保留 DashScope 作为高可信备用供应商。
 
 ```mermaid
 flowchart LR
@@ -14,8 +14,8 @@ flowchart LR
   UI --> API["/api/v1 Route Handlers"]
   API --> DB["Supabase Postgres + RLS"]
   UI --> ST["Private Supabase Storage"]
-  API --> OA["OpenAI Images primary"]
-  API --> DS["DashScope retryable fallback"]
+  API --> DS["DashScope / Qwen validation provider"]
+  API --> OA["GPT Image / OpenAI production primary"]
   API --> SH["Sharp trusted compositing"]
   API --> SE["Sentry"]
   UI --> PH["PostHog after consent"]
@@ -37,7 +37,7 @@ flowchart LR
 
 ### 服务端
 
-- 持有 OpenAI、DashScope、Supabase service role、Sentry 等私有凭据。
+- 持有 DashScope、OpenAI、Supabase service role、Sentry 等私有凭据；当前调优阶段可只配置 DashScope，正式上线前必须补齐并验证 OpenAI/GPT Image。
 - 负责 Zod 校验、额度、幂等、供应商编排、图像合成和错误脱敏。
 - RLS 是最终数据安全边界，页面路由保护不是安全控制。
 
@@ -55,7 +55,10 @@ flowchart LR
 ```mermaid
 flowchart TD
   R["Validated generation request"] --> Q["Atomic quota reservation"]
-  Q --> O["OpenAI ImageEditProvider"]
+  Q --> D0["DashScope / Qwen validation provider"]
+  Q --> O["GPT Image / OpenAI production provider"]
+  D0 -->|validation success| C["Sharp composite"]
+  D0 -->|validation failure| F["Fail without fallback"]
   O -->|success| C["Sharp composite"]
   O -->|timeout 429 5xx| D["DashScope ImageEditProvider once"]
   O -->|input auth content rejection| F["Fail without fallback"]
@@ -67,7 +70,9 @@ flowchart TD
   F --> X["Release reservation"]
 ```
 
-`ImageEditProvider` 统一输入原图、蒙版、英文 prompt、`GardenRenderPlan` 和输出尺寸。OpenAI 模型名由必填 `OPENAI_IMAGE_MODEL` 指定，实施前必须按官方文档和真实 API 完成能力探针。
+`ImageEditProvider` 统一输入原图、蒙版、英文 prompt、`GardenRenderPlan` 和输出尺寸。当前生图效果调优阶段使用原有千问/DashScope 看实际效果，不把 GPT Image 作为调优阻塞项。正式上线前，OpenAI 模型名由必填 `OPENAI_IMAGE_MODEL` 指定，并必须按官方文档和真实 API 完成能力探针、同批样本对比和配置切换。
+
+调优期可通过 `GARDEN_IMAGE_PROVIDER=dashscope` 显式强制走千问/DashScope；默认值 `openai-primary` 保持正式目标架构，即 OpenAI 主链、DashScope 备用链。
 
 Sharp 合成规则：生成图只贡献蒙版内部像素，蒙版外强制使用原图，边缘进行受控羽化。只有合成、解码和尺寸校验通过的结果才标记 `succeeded`。
 
@@ -141,12 +146,29 @@ Sharp 合成规则：生成图只贡献蒙版内部像素，蒙版外强制使�
 
 ## 12. v1 之后的架构演进
 
-未来功能不得继续全部堆入 `garden_plans`。架构按领域拆分：
+未来功能不得继续全部堆入 `garden_plans`。v1.1 已开始按领域拆分：
 
-- **养护领域**：`user_gardens`、`garden_plants`、`care_tasks`、通知偏好和周报。
-- **趋势与商业领域**：区域趋势信号、人工策展、商家、商品报价和购买点击。
+- **养护领域**：`user_gardens`、`garden_plants`、`care_tasks`、`care_events`、`notification_preferences` 和 `weekly_reports` 已有 migration/RLS 与 `/api/v1.1` Route Handlers。规则引擎在服务端根据植物阶段、种植日期、健康状态和显式天气输入生成任务。
+- **趋势与商业领域**：`trend_signals`、`regional_rankings` 和 `/api/v1.1/trends` 已实现加州区域、来源、更新时间、`Garden Match`/`Local Trend` 双分数和硬过滤；人工策展后台、商家、商品报价和购买点击仍后置。
 - **社区领域**：公开项目、帖子、评论、举报和审核状态；项目默认私有。
 - **3D 领域**：对象存储、异步队列、GPU worker、splat/mesh/GLB 资产和场景版本。
 - **园丁服务领域**：专业资料、验证状态、服务请求和报价；支付后置。
 
 天气提醒、周报和 3D 重建需要统一异步任务基础设施。GPU 任务不得在 Vercel Route Handler 内执行。趋势、价格和商业推荐必须保存来源、区域和更新时间。完整演进见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)。
+
+### v1.1 数据流
+
+```mermaid
+flowchart LR
+  P["v1 garden_plan"] --> G["POST /api/v1.1/gardens"]
+  G --> UG["user_gardens"]
+  G --> GP["garden_plants"]
+  GP --> CE["care rule engine"]
+  CE --> CT["care_tasks"]
+  CT --> WR["weekly_reports"]
+  NP["notification_preferences"] --> WR
+  RR["regional_rankings"] --> TR["GET /api/v1.1/trends"]
+  TS["trend_signals"] --> RR
+```
+
+v1.1 后端不直接调用外部天气或通知服务；天气风险必须由显式输入或未来受控数据源提供，通知偏好只做持久化和退订控制。

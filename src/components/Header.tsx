@@ -53,7 +53,7 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 bg-transparent px-3 pt-3 sm:px-5">
       <div className="page-container px-4 sm:px-6 lg:px-8" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="glass-panel flex min-h-16 items-center justify-between gap-3 rounded-[1.25rem] px-3 sm:px-4">
+        <div className="glass-panel relative z-20 flex min-h-16 items-center justify-between gap-3 rounded-[1.25rem] px-3 sm:px-4">
           <Link href="/" className="flex min-h-11 items-center gap-2 rounded-full pr-2 text-app-text text-base font-semibold">
             <Image
               src="/garden-ai-logo.svg"
@@ -80,8 +80,8 @@ export default function Header() {
               </button>
               {showLangMenu && (
                 <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowLangMenu(false)} />
-                  <div className="glass-panel absolute right-0 z-20 mt-2 w-32 p-1 animate-fade-in">
+                  <div className="fixed inset-0 z-30" onClick={() => setShowLangMenu(false)} />
+                  <div className="glass-panel absolute right-0 z-40 mt-2 w-32 !bg-app-surface p-1 animate-fade-in">
                     <button
                       onClick={() => { setLang('en'); setShowLangMenu(false); }}
                       className={`min-h-11 w-full rounded-xl px-3 text-left text-sm transition-colors hover:bg-app-border/[0.06] ${lang === 'en' ? 'text-app-primary font-semibold' : 'text-app-muted'}`}
@@ -124,7 +124,6 @@ export default function Header() {
             <Link href="/projects" className="hidden min-h-11 items-center rounded-full px-3 text-sm font-medium text-app-muted transition-colors hover:bg-app-border/[0.06] hover:text-app-text sm:inline-flex">
               {t.header.projects}
             </Link>
-
             {/* User menu */}
             <div className="relative">
               {user ? (
@@ -141,8 +140,8 @@ export default function Header() {
                   </button>
                   {showUserMenu && (
                     <>
-                      <div className="fixed inset-0 z-10" onClick={() => setShowUserMenu(false)} />
-                      <div className="glass-panel absolute right-0 z-20 mt-2 w-56 p-2 animate-fade-in">
+                      <div className="fixed inset-0 z-30" onClick={() => setShowUserMenu(false)} />
+                      <div className="glass-panel absolute right-0 z-40 mt-2 w-56 !bg-app-surface p-2 animate-fade-in">
                         <div className="border-b border-app-border/10 px-3 py-3">
                           <p className="truncate text-sm font-semibold text-app-text">{user.email}</p>
                         </div>
@@ -164,7 +163,7 @@ export default function Header() {
             </div>
           </div>
         </div>
-        {currentStep > 0 && <div className="glass-panel mt-2 rounded-[1.25rem] px-4 py-3 lg:hidden">
+        {currentStep > 0 && <div className="glass-panel relative z-10 mt-2 rounded-[1.25rem] px-4 py-3 lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase text-app-primary">{t.header.step} {currentStep} / {STEPS.length}</p>

@@ -3,7 +3,7 @@
 > 本表是 v1 唯一工程执行清单。状态已按 2026-06-19 仓库实现与本地验证结果更新。
 > 状态：`TODO | IN_PROGRESS | BLOCKED | DONE`。依赖为 `-` 表示可独立启动。
 
-养护、趋势、购买、社区、3D 和园丁服务不属于本表，统一按 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md) 在 v1 发布稳定后另行拆解。
+养护、趋势、购买、社区、3D 和园丁服务不属于本表，统一按 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md) 在 v1 发布稳定后另行拆解；跨版本状态和推荐开发顺序见 [DEVELOPMENT_TRACKER.md](./DEVELOPMENT_TRACKER.md)。
 
 ## 执行规则
 
@@ -68,7 +68,8 @@
 | ID | Epic | Priority | Status | Dependencies | Deliverable | Acceptance Criteria | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | V1-GEN-001 | 图像生成 | P0 | DONE | V1-FND-002 | 供应商无关 `ImageEditProvider` 接口 | OpenAI 与 DashScope 使用相同输入输出和规范化错误 | TypeScript 与 provider contract 测试通过 |
-| V1-GEN-002 | 图像生成 | P0 | BLOCKED | V1-GEN-001 | OpenAI 官方能力探针报告与固定配置 | 验证当前模型、蒙版、尺寸、格式、延迟、拒绝和错误码；确定 `OPENAI_IMAGE_MODEL` | `BLOCKED-PROVIDERS`：缺少 OpenAI key 与受控样本记录 |
+| V1-GEN-002 | 图像生成 | P0 | BLOCKED | V1-GEN-001 | OpenAI/GPT Image 官方能力探针报告与固定配置 | 正式上线前验证当前模型、蒙版、尺寸、格式、延迟、拒绝和错误码；确定 `OPENAI_IMAGE_MODEL` | 当前生图效果调优阶段先用原有千问/DashScope 看效果；`BLOCKED-PROVIDERS`：缺少 OpenAI key 与受控样本记录 |
+| V1-GEN-002A | 图像生成 | P0 | DONE | V1-GEN-001 | 调优期供应商开关 | `GARDEN_IMAGE_PROVIDER=dashscope` 可强制千问/DashScope；默认 `openai-primary` 保持正式目标链路 | provider orchestration 测试覆盖强制 DashScope 分支 |
 | V1-GEN-003 | 图像生成 | P0 | BLOCKED | V1-GEN-002, V1-FND-003 | OpenAI image edit provider | 发送原图、蒙版和约束 prompt，规范化返回及错误，不记录敏感内容 | provider 已实现；`BLOCKED-PROVIDERS` 真实 API 测试待完成 |
 | V1-GEN-004 | 图像生成 | P0 | IN_PROGRESS | V1-GEN-001 | DashScope fallback provider | 现有实现适配统一接口，轮询有上限并返回规范化错误 | adapter 与轮询上限已实现；独立成功/失败/超时 mock 尚未补齐 |
 | V1-GEN-005 | 图像生成 | P0 | DONE | V1-GEN-003, V1-GEN-004 | 主备错误分类和一次切换 | 仅超时、429、5xx 切换；输入、认证、内容拒绝不切换 | 7 个参数化 orchestration 测试通过 |
@@ -78,7 +79,7 @@
 | V1-GEN-009 | 图像生成 | P0 | DONE | V1-GEN-005 | 移除低可信正式回退 | 正式链不调用 Stability/智谱，不保存 placeholder 为效果图 | `/api/v1` 代码搜索与 provider 测试通过；旧接口已 deprecate |
 | V1-GEN-010 | 图像生成 | P0 | IN_PROGRESS | V1-GEN-006 | 页面内生成、进度、刷新恢复、错误和重试 | 用户停留可完成；刷新恢复 job；离开不承诺后台完成；失败保留方案 | 已移除进入页面自动生成，改为显式额度确认、单一真实状态进度与失败不扣额度说明；`/api/v1` job 刷新恢复和 Playwright 矩阵待完成 |
 | V1-GEN-011 | 图像生成 | P0 | BLOCKED | V1-GEN-006, V1-GEN-008, V1-ASSET-004 | 成功持久化和原子额度确认 | 只有图片上传与项目更新成功后计入成功额度，重复回调不重复扣除 | 持久化顺序与幂等代码已实现；`BLOCKED-SUPABASE` 故障注入待完成 |
-| V1-GEN-012 | 图像生成 | P0 | BLOCKED | V1-GEN-011 | 主备生成完整测试矩阵 | 覆盖 OpenAI 成功、可重试备用成功、双失败、内容拒绝、认证错误 | 本地 fallback 分类通过；`BLOCKED-PROVIDERS` smoke test 待完成 |
+| V1-GEN-012 | 图像生成 | P0 | BLOCKED | V1-GEN-011 | 主备生成完整测试矩阵 | 当前阶段覆盖千问/DashScope 生图效果验证；正式上线前覆盖 GPT Image/OpenAI 成功、可重试备用成功、双失败、内容拒绝、认证错误 | 本地 fallback 分类通过；`BLOCKED-PROVIDERS` smoke test 待完成 |
 
 ## V1-PROJ 项目闭环
 

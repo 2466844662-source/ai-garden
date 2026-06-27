@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
 import { IconGlyph, PageIntro } from '@/components/EditorialUI';
@@ -143,8 +144,10 @@ export default function SummaryPage() {
     seasonalPreviewVersions,
     previewFeedback,
     gardenAnalysis,
+    gardenInstalledAt,
     user,
     setUser,
+    setGardenInstalledAt,
     setCurrentStep,
     reset,
   } = useGardenStore();
@@ -156,6 +159,9 @@ export default function SummaryPage() {
 
   useEffect(() => { setCurrentStep(6); if (!climateData) router.push('/'); }, [climateData, router, setCurrentStep]);
   const handleStartOver = () => { reset(); router.push('/'); };
+  const handleConfirmInstalled = () => {
+    setGardenInstalledAt(new Date().toISOString());
+  };
   const stripDataImages = <T,>(value: T): T =>
     JSON.parse(JSON.stringify(value, (_key, item) => (typeof item === 'string' && item.startsWith('data:image') ? '[stored-in-browser]' : item))) as T;
 
@@ -594,6 +600,17 @@ export default function SummaryPage() {
                 <IconGlyph name="file" />
                 {copy.savePlan}
               </button>
+              {gardenInstalledAt ? (
+                <Link href="/assistant" className="btn-primary">
+                  <IconGlyph name="leaf" />
+                  {lang === 'zh' ? '打开养护周报' : 'Open care report'}
+                </Link>
+              ) : (
+                <button onClick={handleConfirmInstalled} className="btn-primary">
+                  <IconGlyph name="leaf" />
+                  {lang === 'zh' ? '确认已种植完成' : 'Confirm garden is planted'}
+                </button>
+              )}
             </div>
           </div>
         </div>

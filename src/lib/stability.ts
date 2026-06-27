@@ -122,24 +122,24 @@ export function buildGardenPreviewPrompt(brief: GardenPreviewRequest): string {
   ].join(' ');
 }
 
-export function buildGardenImageEditPrompt(brief: GardenPreviewRequest): string {
+export function buildGardenImageEditPrompt(brief: GardenPreviewRequest, imageSize = { width: 100, height: 100 }): string {
   const renderPlan = buildGardenRenderPlan(brief);
   const style = brief.selectedConcept?.style || brief.preferences?.style || 'natural low-maintenance garden';
   const palette = brief.selectedConcept?.palette?.slice(0, 3).join(', ') || brief.preferences?.colors?.slice(0, 3).join(', ') || 'green, purple, white';
-  const planLines = renderPlanPromptLines(renderPlan);
+  const perspective = renderPlan.perspective;
+  const perspectiveText = perspective
+    ? `Oblique perspective: ${perspective.photoPerspective}. Keep the original camera view. Near/front edge is (${Math.round(perspective.nearEdge[0].x)}%,${Math.round(perspective.nearEdge[0].y)}%) to (${Math.round(perspective.nearEdge[1].x)}%,${Math.round(perspective.nearEdge[1].y)}%); far/back edge is (${Math.round(perspective.farEdge[0].x)}%,${Math.round(perspective.farEdge[0].y)}%) to (${Math.round(perspective.farEdge[1].x)}%,${Math.round(perspective.farEdge[1].y)}%). Use ${perspective.layoutIntent}. Do not use screen y alone as depth.`
+    : 'Use the photo coordinates as placement anchors; smaller y is generally farther/back and larger y is nearer/front.';
+  const planLines = renderPlanPromptLines(renderPlan).slice(0, 8);
 
   return [
-    'Edit this uploaded residential garden photo directly to create a realistic after-planting reference image.',
-    'This must look like the user actually installed the specified plants from the real plant database, not a fantasy garden or free creative redesign.',
-    'Keep the house, siding, windows, door, fence, path, shadows, camera angle, and perspective unchanged.',
-    'Only change the user-painted mask area: lawn, bare soil, or planting bed. Leave every unmasked pixel as close to the source photo as possible.',
-    'Do not add any plant species that are not listed in the render plan. Do not add extra trees, pots, furniture, water features, lights, paths, walls, labels, or decorations.',
-    `Garden style is ${style}, but the style must be subordinate to this exact planting plan.`,
-    `Render plan, by placement code: ${listOrFallback(planLines, 'no render plan items available')}.`,
-    'Respect each placement code as a spatial guide: background plants toward the rear, focal/main plants in the middle, edge and groundcover plants near the foreground or path edge.',
-    'Respect quantities, natural mature spread, and spacing; avoid impossible plant density and avoid oversized blooms.',
-    `Use a restrained ${palette} palette. Keep scale natural and photorealistic.`,
-    'Use realistic mulch or soil around the planted area where appropriate, with believable shadows and plant scale.',
-    'Do not repaint the building. Do not create mosaic, vertical stripes, texture artifacts, text, labels, arrows, UI, people, collage, split screen, or before/after layout.',
-  ].join(' ');
+    `Edit only the user-painted mask area of the ${imageSize.width}x${imageSize.height} source garden photo. Preserve every unmasked pixel, camera angle, lens perspective, house, path, fence, lawn, shadows, and lighting.`,
+    perspectiveText,
+    `Style: ${style}. Palette: restrained ${palette}. The style is subordinate to the exact planting plan.`,
+    `Planting plan: ${listOrFallback(planLines, 'no render plan items available')}.`,
+    'Respect each placement code, quantity, row, relative scale, mature spread, spacing, and ground-plane position. Back-row plants must sit near the far/back edge; front-row plants near the near/front edge; middle-row plants between them.',
+    'Plants must be rooted directly in the existing ground bed with realistic soil or mulch. Do not add pots, planters, containers, edging stones, ornaments, labels, text, arrows, UI, people, hardscape, water, lights, or decorative objects.',
+    'Avoid impossible density, oversized blooms, saturated artificial color patches, pasted-on flowers, fantasy plants, and collage artifacts. Keep a realistic newly planted residential garden.',
+    'Do not straighten, rotate, flatten, repaint, or convert the oblique photo to a top-down view.',
+  ].join(' ').slice(0, 3600);
 }

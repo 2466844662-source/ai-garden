@@ -173,6 +173,7 @@ export default function SuggestionsPage() {
           maskImage: plantingMask,
           recommendations: recs,
           selectedConcept: activeConcept,
+          perspectiveCalibration,
         });
         if (cancelled) return;
         setPlanningPlacements(placements);
@@ -192,7 +193,7 @@ export default function SuggestionsPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeConcept, lang, plantingMask, recs]);
+  }, [activeConcept, lang, perspectiveCalibration, plantingMask, recs]);
 
   useEffect(() => {
     const activeConcept = selectedConcept || concepts.find((item) => item.selected) || concepts[0];

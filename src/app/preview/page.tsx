@@ -99,6 +99,7 @@ export default function PreviewPage() {
           maskImage: plantingMask,
           recommendations,
           selectedConcept,
+          perspectiveCalibration,
         });
         if (!cancelled && placements.length > 0) setConfirmedPlacements(placements);
       } catch (error) {
@@ -111,13 +112,14 @@ export default function PreviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [confirmedPlacements, plantingMask, recommendations, selectedConcept, setConfirmedPlacements]);
+  }, [confirmedPlacements, perspectiveCalibration, plantingMask, recommendations, selectedConcept, setConfirmedPlacements]);
 
   const buildPreviewRequest = (feedback?: PreviewFeedback | null, season?: Season): GardenPreviewRequest => ({
     user,
     photoPreview,
     maskImage: plantingMask,
     confirmedPlacements,
+    perspectiveCalibration,
     location,
     climateData,
     sceneAnalysis,

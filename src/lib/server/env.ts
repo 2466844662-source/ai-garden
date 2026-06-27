@@ -11,6 +11,8 @@ const schema = z.object({
   DASHSCOPE_API_KEY: z.string().min(10),
   DASHSCOPE_IMAGE_EDIT_MODEL: z.string().min(1),
   PLANTNET_API_KEY: z.string().min(10),
+  GARDEN_GEN_IMPROVEMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
+  GARDEN_IMAGE_PROVIDER: z.enum(['openai-primary', 'dashscope']).default('openai-primary'),
 });
 
 export type ServerEnv = z.infer<typeof schema>;
@@ -25,6 +27,8 @@ export function getServerEnv(options: { requireProviders?: boolean } = {}): Part
     DASHSCOPE_API_KEY: process.env.DASHSCOPE_API_KEY,
     DASHSCOPE_IMAGE_EDIT_MODEL: process.env.DASHSCOPE_IMAGE_EDIT_MODEL,
     PLANTNET_API_KEY: process.env.PLANTNET_API_KEY,
+    GARDEN_GEN_IMPROVEMENTS_ENABLED: process.env.GARDEN_GEN_IMPROVEMENTS_ENABLED === 'true' ? 'true' as const : 'false' as const,
+    GARDEN_IMAGE_PROVIDER: process.env.GARDEN_IMAGE_PROVIDER === 'dashscope' ? 'dashscope' as const : 'openai-primary' as const,
   };
   const production = process.env.NODE_ENV === 'production';
   if (production || options.requireProviders) {

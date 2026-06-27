@@ -1,5 +1,6 @@
 import { enrichPlant } from '@/lib/plants';
-import type { DesignConcept, LayoutRole, PlantPlacement, PlantRecommendation } from '@/types';
+import { invertPerspectiveMatrix, perspectiveMatrix, rectifyMask, rectifyPoint } from '@/lib/perspective';
+import type { DesignConcept, LayoutIntent, LayoutRole, PerspectiveCalibration, PhotoPerspective, PlantPlacement, PlantRecommendation } from '@/types';
 
 type MaskSample = {
   x: number;
@@ -248,12 +249,14 @@ function targetForRow({
   rowIndex,
   rowTotal,
   globalIndex,
+  layoutIntent,
 }: {
   mask: PlantingMaskAnalysis;
   row: NonNullable<PlantPlacement['row']>;
   rowIndex: number;
   rowTotal: number;
   globalIndex: number;
+  layoutIntent: LayoutIntent;
 }) {
   const { minX, maxX, minY, maxY } = mask.bounds;
   const width = Math.max(1, maxX - minX);
@@ -264,22 +267,50 @@ function targetForRow({
   const usableEnd = maxX - width * xInset;
   const usableWidth = Math.max(1, usableEnd - usableStart);
   const horizontal = rowTotal <= 1 ? 0.5 : rowIndex / (rowTotal - 1);
-  const stagger = globalIndex % 2 === 0 ? -band.spread * 0.22 : band.spread * 0.22;
+  const rowPhase = row === 'back' ? -0.1 : row === 'middle' ? 0.12 : 0.02;
+  const sCurve = layoutIntent === 's-curve-drift'
+    ? Math.sin((horizontal + rowPhase) * Math.PI) * 0.08
+    : layoutIntent === 'diagonal-layered'
+      ? (horizontal - 0.5) * 0.12
+      : 0;
+  const stagger = (globalIndex % 2 === 0 ? -band.spread * 0.18 : band.spread * 0.18) + sCurve;
+  const focalNudge = rowTotal === 1 && row === 'middle' ? (globalIndex % 2 === 0 ? -0.16 : 0.16) : 0;
 
   return {
-    x: usableStart + usableWidth * horizontal,
+    x: usableStart + usableWidth * clamp(horizontal + focalNudge, 0.12, 0.88),
     y: minY + height * clamp(band.y + stagger, 0.08, 0.92),
   };
+}
+
+function perspectiveForCalibration(calibration?: PerspectiveCalibration | null): PhotoPerspective {
+  if (!calibration || calibration.points.length !== 4) return 'front';
+  if (calibration.photoPerspective) return calibration.photoPerspective;
+  const [backLeft, backRight, frontRight, frontLeft] = calibration.points;
+  const far = { x: (backLeft.x + backRight.x) / 2, y: (backLeft.y + backRight.y) / 2 };
+  const near = { x: (frontLeft.x + frontRight.x) / 2, y: (frontLeft.y + frontRight.y) / 2 };
+  const dx = far.x - near.x;
+  const dy = far.y - near.y;
+  if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 0.28) return 'front';
+  if (Math.abs(dx) > Math.abs(dy) * 1.1) return 'steep-side';
+  return dx < 0 ? 'left-oblique' : 'right-oblique';
+}
+
+function layoutIntentForPerspective(photoPerspective: PhotoPerspective, selectedCount: number): LayoutIntent {
+  if (photoPerspective === 'front') return selectedCount >= 4 ? 's-curve-drift' : 'border-rhythm';
+  if (photoPerspective === 'steep-side') return 'corner-anchor';
+  return 'diagonal-layered';
 }
 
 export function generatePlacementsFromMask({
   mask,
   recommendations,
   selectedConcept,
+  perspectiveCalibration,
 }: {
   mask: PlantingMaskAnalysis;
   recommendations: PlantRecommendation[];
   selectedConcept?: DesignConcept | null;
+  perspectiveCalibration?: PerspectiveCalibration | null;
 }): PlantPlacement[] {
   const selectedIds = new Set(selectedConcept?.plantIds || []);
   const selected = recommendations
@@ -287,6 +318,11 @@ export function generatePlacementsFromMask({
     .map((rec) => ({ rec, plant: enrichPlant(rec.plant) }))
     .sort((a, b) => roleRank[a.plant.layoutRole] - roleRank[b.plant.layoutRole])
     .slice(0, 6);
+  const matrix = perspectiveMatrix(perspectiveCalibration);
+  const inverseMatrix = invertPerspectiveMatrix(matrix);
+  const groundMask = matrix ? rectifyMask(mask, matrix) || mask : mask;
+  const photoPerspective = perspectiveForCalibration(perspectiveCalibration);
+  const layoutIntent = layoutIntentForPerspective(photoPerspective, selected.length);
 
   const rowCounts = selected.reduce<Record<NonNullable<PlantPlacement['row']>, number>>((counts, { plant }) => {
     const row = roleRow[plant.layoutRole];
@@ -301,41 +337,48 @@ export function generatePlacementsFromMask({
     const rowIndex = rowCursor[row];
     rowCursor[row] += 1;
     const target = targetForRow({
-      mask,
+      mask: groundMask,
       row,
       rowIndex,
       rowTotal: rowCounts[row],
       globalIndex: index,
+      layoutIntent,
     });
-    const rowSamples = samplesForRow(mask, row);
-    const point = nearestSample(target, rowSamples, used);
-    used.push(point);
+    const rowSamples = samplesForRow(groundMask, row);
+    const groundPoint = nearestSample(target, rowSamples, used);
+    used.push(groundPoint);
+    const photoPoint = inverseMatrix ? rectifyPoint(groundPoint, inverseMatrix) : groundPoint;
     const code = String.fromCharCode(65 + index);
-    const labelX = clamp(point.x + (point.x > 72 ? -12 : 7), 4, 92);
-    const labelY = clamp(point.y + (point.y > 72 ? -10 : 8), 4, 92);
+    const labelX = clamp(photoPoint.x + (photoPoint.x > 72 ? -12 : 7), 4, 92);
+    const labelY = clamp(photoPoint.y + (photoPoint.y > 72 ? -10 : 8), 4, 92);
+    const quantity = quantityForRole(plant.layoutRole, plant.type, mask.areaRatio);
 
     return {
       code,
       plantId: plant.id,
       label: plant.displayNameZh || plant.chineseName || plant.commonName,
-      x: clamp(point.x, 1, 99),
-      y: clamp(point.y, 1, 99),
+      x: clamp(photoPoint.x, 1, 99),
+      y: clamp(photoPoint.y, 1, 99),
       labelX,
       labelY,
       layer: plant.layoutRole,
-      quantity: quantityForRole(plant.layoutRole, plant.type, mask.areaRatio),
+      quantity,
       spacingCm: plant.spacingCm,
       matureSpreadCm: plant.matureSpreadCm,
       areaId: 'painted-mask',
       clusterRadius: clusterRadiusForPlacement({
         role: plant.layoutRole,
-        quantity: quantityForRole(plant.layoutRole, plant.type, mask.areaRatio),
+        quantity,
         matureSpreadCm: plant.matureSpreadCm,
         areaRatio: mask.areaRatio,
       }),
       row,
       plantingPattern: rolePattern[plant.layoutRole],
-      reason: `${rec.reason} Mask validated v2: point ${code} is inside the user-painted plantable area and assigned to the ${row} planting row.`,
+      groundX: clamp(groundPoint.x, 1, 99),
+      groundY: clamp(groundPoint.y, 1, 99),
+      layoutIntent,
+      photoPerspective,
+      reason: `${rec.reason} Mask-validated point ${code} is inside the user-painted plantable area and assigned to the ${row} planting row using ${layoutIntent} composition.`,
     };
   });
 }
@@ -344,12 +387,14 @@ export async function generatePlacementsFromMaskImage({
   maskImage,
   recommendations,
   selectedConcept,
+  perspectiveCalibration,
 }: {
   maskImage: string;
   recommendations: PlantRecommendation[];
   selectedConcept?: DesignConcept | null;
+  perspectiveCalibration?: PerspectiveCalibration | null;
 }) {
   const mask = await parsePlantingMask(maskImage);
   if (!mask) return [];
-  return generatePlacementsFromMask({ mask, recommendations, selectedConcept });
+  return generatePlacementsFromMask({ mask, recommendations, selectedConcept, perspectiveCalibration });
 }

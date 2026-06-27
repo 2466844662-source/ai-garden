@@ -24,7 +24,7 @@ export default function PerspectiveCalibrator({
       y: Math.min(100, Math.max(0, ((event.clientY - rect.top) / rect.height) * 100)),
     };
     const next = points.length >= 4 ? [point] : [...points, point];
-    onChange({ points: next, source: 'manual' });
+    onChange({ points: next, source: 'manual', semantic: 'back-left-back-right-front-right-front-left' });
   };
 
   if (!image) return null;
@@ -35,7 +35,7 @@ export default function PerspectiveCalibrator({
         <div>
           <p className="text-sm font-semibold text-app-primary">透视转俯视标定</p>
           <p className="mt-1 text-sm leading-6 text-app-muted">
-            依次点击地面同一平面的后左、后右、前右、前左四个边界点。尽量选花坛四角，不要选墙面或植物顶部。
+            依次点击地面同一平面的后左、后右、前右、前左四个边界点。前边是靠近镜头的一边，后边是远离镜头的一边；斜拍照片也按真实地面前后点击。
           </p>
         </div>
         <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${points.length === 4 ? 'border-app-primary/25 bg-app-primary/[0.10] text-app-primary' : 'border-app-border/[0.10] bg-app-border/[0.04] text-app-muted'}`}>

@@ -1,7 +1,7 @@
 # Garden AI 产品 Backlog
 
-> 本文管理 v1 Epic 和 v1 之后的产品方向。工程级任务、依赖与验收见 [V1_TASKS.md](./V1_TASKS.md)，长期更新路线见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)。
-> 状态快照：2026-06-19；后端本地实现完成，生产与完整产品验收未完成。
+> 本文管理 v1 Epic 和 v1 之后的产品方向。工程级任务、依赖与验收见 [V1_TASKS.md](./V1_TASKS.md)，长期更新路线见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)，跨版本状态与开发批次见 [DEVELOPMENT_TRACKER.md](./DEVELOPMENT_TRACKER.md)。
+> 状态快照：2026-06-26；v1 后端与 v1.1 后端基线本地实现完成，生产与完整产品验收未完成。
 
 ## 1. 状态定义
 
@@ -42,12 +42,16 @@
 
 ## 4. v1.1：养护助手与加州趋势
 
-- 用户花园和植物档案。
-- 建植期、日常和季节养护任务。
-- 每周摘要、天气风险和季节报告。
-- 加州区域流行风格、爆款植物和 `Garden Match`/`Local Trend` 双分数。
-- 人工策展、趋势来源、更新时间和硬性安全过滤。
-- 完整中英双语、单位本地化和通知偏好。
+当前后端状态：
+
+- DONE：用户花园和植物档案数据模型、RLS 与 `/api/v1.1/gardens*` 接口。
+- DONE：建植期、日常检查和显式天气风险养护任务规则引擎。
+- DONE：任务完成、跳过、延期、关闭和事件记录后端。
+- DONE：每周摘要后端生成与持久化。
+- DONE：加州区域流行风格、植物推荐、`Garden Match`/`Local Trend` 双分数、来源更新时间和硬性安全过滤后端。
+- DONE：通知偏好、quiet hours、退订后端。
+- IN_PROGRESS：前端 UI、中英完整展示、单位本地化、季节报告、真实天气/趋势数据接入和通知投递。
+- BLOCKED：人工策展后台、授权趋势来源和独立 Supabase/RLS 集成验收。
 
 ## 5. v1.2-v1.3：购买与社区
 

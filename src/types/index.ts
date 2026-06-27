@@ -44,10 +44,16 @@ export type MaintenanceLevel = 'low' | 'medium' | 'high';
 export type PlantTolerance = 'low' | 'medium' | 'high';
 export type PlantStyleTag = 'cottage' | 'modern' | 'mediterranean' | 'native' | 'wild' | 'formal';
 export type LayoutRole = 'background' | 'main' | 'mid' | 'groundcover' | 'edge' | 'focal';
+export type VisualScale = 'small' | 'compact' | 'medium' | 'large' | 'tree-scale';
+export type PhotoPerspective = 'front' | 'left-oblique' | 'right-oblique' | 'steep-side';
+export type LayoutIntent = 'diagonal-layered' | 's-curve-drift' | 'corner-anchor' | 'border-rhythm';
 export type PlanPoint = { x: number; y: number };
 export interface PerspectiveCalibration {
   points: PlanPoint[];
   source: 'manual' | 'ai';
+  /** Point order: back-left, back-right, front-right, front-left on the same ground plane. */
+  semantic?: 'back-left-back-right-front-right-front-left';
+  photoPerspective?: PhotoPerspective;
 }
 export type PlantUseCase =
   | 'border'
@@ -213,6 +219,11 @@ export interface PlantPlacement {
   clusterRadius?: number;
   row?: 'back' | 'middle' | 'front';
   plantingPattern?: 'single' | 'group' | 'drift' | 'edge-line';
+  /** Perspective-rectified ground-plane coordinates, 0-100. Smaller groundY is farther/back. */
+  groundX?: number;
+  groundY?: number;
+  layoutIntent?: LayoutIntent;
+  photoPerspective?: PhotoPerspective;
 }
 
 export interface PlantingAdvice {
@@ -266,6 +277,16 @@ export interface GardenRenderPlanItem {
   sunNeeds: SunNeeds;
   colors: string[];
   seasonCue?: string;
+  row?: 'back' | 'middle' | 'front';
+  plantingPattern?: 'single' | 'group' | 'drift' | 'edge-line';
+  visualScale?: VisualScale;
+  /** Radius as a percentage of the source image's shorter edge. */
+  clusterRadius?: number;
+  /** Perspective-rectified ground-plane coordinates, 0-100. Smaller groundY is farther/back. */
+  groundX?: number;
+  groundY?: number;
+  layoutIntent?: LayoutIntent;
+  photoPerspective?: PhotoPerspective;
 }
 
 export interface GardenRenderPlan {
@@ -273,6 +294,12 @@ export interface GardenRenderPlan {
   allowedPlantIds: string[];
   maskRequired: boolean;
   constraints: string[];
+  perspective?: {
+    photoPerspective: PhotoPerspective;
+    layoutIntent: LayoutIntent;
+    nearEdge: [PlanPoint, PlanPoint];
+    farEdge: [PlanPoint, PlanPoint];
+  };
 }
 
 export interface GardenPreviewRequest {
@@ -280,6 +307,7 @@ export interface GardenPreviewRequest {
   photoPreview?: string | null;
   maskImage?: string | null;
   confirmedPlacements?: PlantPlacement[] | null;
+  perspectiveCalibration?: PerspectiveCalibration | null;
   location: LocationData | null;
   climateData: ClimateData | null;
   sceneAnalysis: SceneAnalysis | null;
@@ -359,6 +387,7 @@ export interface GardenStore {
   selectedSeason: Season;
   previewFeedback: PreviewFeedback | null;
   gardenAnalysis: GardenAnalysis | null;
+  gardenInstalledAt: string | null;
   currentStep: number;
 
   // Actions
@@ -384,6 +413,7 @@ export interface GardenStore {
   setSelectedSeason: (season: Season) => void;
   setPreviewFeedback: (feedback: PreviewFeedback | null) => void;
   setGardenAnalysis: (analysis: GardenAnalysis | null) => void;
+  setGardenInstalledAt: (installedAt: string | null) => void;
   setCurrentStep: (step: number) => void;
   reset: () => void;
 }

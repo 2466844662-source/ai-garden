@@ -403,7 +403,10 @@ export function PlantingPlanMap({
     const rowIndex = rowSeen[row] || 0;
     rowSeen[row] = rowIndex + 1;
     const fallbackPos = plantingPlanPosition(placement, rowIndex, rowCounts[row] || 1, mask);
-    const correctedPos = rectifyPoint({ x: placement.x || fallbackPos.x, y: placement.y || fallbackPos.y }, rectificationMatrix);
+    const sourcePos = rectificationMatrix && typeof placement.groundX === 'number' && typeof placement.groundY === 'number'
+      ? { x: placement.groundX, y: placement.groundY }
+      : rectifyPoint({ x: placement.x || fallbackPos.x, y: placement.y || fallbackPos.y }, rectificationMatrix);
+    const correctedPos = showBeforePhoto ? { x: placement.x || fallbackPos.x, y: placement.y || fallbackPos.y } : sourcePos;
     const pos = { x: clampNumber(correctedPos.x, 4, 96), y: clampNumber(correctedPos.y, 4, 96) };
     const plant = plantById.get(placement.plantId);
     return {

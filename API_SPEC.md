@@ -1,10 +1,10 @@
-# Garden AI v1 API 规范
+# Garden AI v1 / v1.1 API 规范
 
-> 状态：v1 后端契约已实现；等待 Supabase 与真实供应商集成验收
-> Base URL：同源 `/api/v1`
+> 状态：v1 后端契约已实现；v1.1 养护与趋势后端契约已实现本地基线；等待 Supabase、真实供应商和真实趋势/天气来源集成验收
+> Base URL：同源 `/api/v1` 与 `/api/v1.1`
 > 格式：`application/json`，资产正文通过 Supabase signed upload 直传
 
-本规范只覆盖 v1 可信设计闭环。养护、趋势、商业、社区、3D 和园丁服务将在对应版本稳定后另行定义接口，范围见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)。
+本规范覆盖 v1 可信设计闭环，以及 v1.1 养护助手与加州趋势的后端基线。商业、社区、3D 和园丁服务将在对应版本稳定后另行定义接口，范围见 [PRODUCT_ROADMAP.md](./PRODUCT_ROADMAP.md)。
 
 ## 1. 通用约定
 
@@ -160,10 +160,12 @@ interface CreateGenerationRequest {
 
 ### `POST /api/v1/generations/:jobId/run`
 
-把 `reserved` 任务改为 `processing` 并执行：OpenAI -> 可重试错误时 DashScope 一次 -> Sharp 合成 -> 验证 -> Storage -> 成功确认额度。
+把 `reserved` 任务改为 `processing` 并执行图像编辑 -> Sharp 合成 -> 验证 -> Storage -> 成功确认额度。当前 v1 生图效果调优阶段使用原有千问/DashScope 看效果；正式上线前再替换为 GPT Image/OpenAI 主链，并保留 DashScope 作为可重试备用。
 
 供应商切换规则：
 
+- 当前调优阶段：以千问/DashScope 作为效果验证供应商，不因 GPT Image 未接入而阻塞 prompt 和蒙版改进验收。
+- 正式上线前：切换为 GPT Image/OpenAI 主供应商，DashScope 只作为备用供应商。
 - 自动切换：超时、429、供应商 5xx。
 - 不切换：请求/图片错误、401/403、内容拒绝、所有权错误。
 - 最多切换一次，不调用 Stability 或智谱。
@@ -223,6 +225,8 @@ NEXT_PUBLIC_SITE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 OPENAI_API_KEY=
 OPENAI_IMAGE_MODEL=
+GARDEN_GEN_IMPROVEMENTS_ENABLED=false
+GARDEN_IMAGE_PROVIDER=openai-primary
 DASHSCOPE_API_KEY=
 DASHSCOPE_IMAGE_EDIT_MODEL=
 PLANTNET_API_KEY=
@@ -233,6 +237,101 @@ POSTHOG_KEY=
 NEXT_PUBLIC_POSTHOG_KEY=
 NEXT_PUBLIC_POSTHOG_HOST=
 ```
+
+## 10. v1.1 养护与趋势接口
+
+v1.1 接口全部要求 Supabase session。请求中的用户 ID 不参与授权。
+
+### `GET /api/v1.1/gardens`
+
+返回当前用户花园列表。
+
+### `POST /api/v1.1/gardens`
+
+创建或从 v1 项目转换用户花园。传入 `sourceProjectId` 时，后端会把项目中的已确认点位转换为 `garden_plants` 档案。
+
+```ts
+{
+  sourceProjectId?: string;
+  name?: string;
+  region: 'los_angeles' | 'san_diego' | 'bay_area' | 'sacramento' | 'inland_empire' | 'coastal' | 'desert' | 'northern_california';
+  timezone?: string;
+  location?: Record<string, unknown>;
+  climate?: Record<string, unknown>;
+}
+```
+
+### `GET /api/v1.1/gardens/:gardenId/plants`
+
+读取花园植物档案。
+
+### `POST /api/v1.1/gardens/:gardenId/plants`
+
+新增真实植物档案。支持植物 ID、名称、品种、照片 path、区域、点位、种植日期、苗木规格、数量、生命周期、光照、浇水分组、健康状态和备注。
+
+生命周期：`planned | purchased | planted | establishment | mature | removed`。
+
+### `PATCH /api/v1.1/gardens/:gardenId/plants/:plantRowId`
+
+更新单个植物档案。删除采用软删除语义：把阶段改为 `removed` 并记录 `removedAt`，不篡改原 v1 设计版本。
+
+### `DELETE /api/v1.1/gardens/:gardenId/plants/:plantRowId`
+
+标记植物为 `removed`。
+
+### `GET /api/v1.1/gardens/:gardenId/tasks`
+
+读取养护任务，可用 `?status=open` 过滤。
+
+### `POST /api/v1.1/gardens/:gardenId/tasks`
+
+默认 `mode=generate`，根据植物阶段、种植日期、健康状态和显式天气输入生成可解释任务。重复生成只插入新任务，不会重新打开已完成、跳过或关闭的任务。
+
+```ts
+{
+  from?: 'YYYY-MM-DD';
+  horizonDays?: number;
+  includeWeatherRisks?: boolean;
+  weather?: {
+    heatF?: number;
+    frostF?: number;
+    rainInches?: number;
+    windMph?: number;
+    source?: string;
+  };
+}
+```
+
+`mode=custom` 时创建用户自定义任务。
+
+### `PATCH /api/v1.1/care-tasks/:taskId`
+
+任务操作：
+
+```ts
+{ action: 'complete' | 'skip' | 'snooze' | 'dismiss'; snoozedUntil?: 'YYYY-MM-DD' }
+```
+
+每次操作写入 `care_events`，用于任务历史和周报。
+
+### `POST /api/v1.1/gardens/:gardenId/weekly-report`
+
+生成并持久化周报。周报包含已完成/延期数量、下周优先任务、需关注植物、天气风险提示和季节性保守建议。
+
+### `GET /api/v1.1/trends`
+
+返回加州趋势推荐。查询参数：`region` 必填，`climate`、`sun`、`water`、`maintenance`、`avoid`、`limit` 可选。响应同时包含：
+
+- `gardenMatch`：气候、场地、偏好和维护适配分。
+- `localTrend`：区域趋势分。
+- `sources` 和 `updatedAt`。
+- `guardrails`：趋势不能覆盖气候、安全、侵入性、火险、毒性和用户避雷项。
+
+当前允许使用 seed/curated 数据做开发验证；公开趋势宣称前必须接入授权来源或人工审核。
+
+### `GET/PATCH /api/v1.1/notification-preferences`
+
+读取或更新周报、关键天气、建植提醒、渠道、quiet hours、时区和退订状态。v1.1 当前只保存偏好，不负责实际投递通知。
 
 启动时通过环境 schema 校验。服务端密钥缺失时，生产环境应启动失败；开发模式可明确禁用对应能力，但不能静默返回正式效果图。
 

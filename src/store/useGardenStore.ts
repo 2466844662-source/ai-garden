@@ -51,6 +51,7 @@ const initialState = {
   selectedSeason: 'spring' as Season,
   previewFeedback: null as PreviewFeedback | null,
   gardenAnalysis: null as GardenAnalysis | null,
+  gardenInstalledAt: null as string | null,
   currentStep: 1,
   user: null as UserInfo | null,
 };
@@ -107,6 +108,7 @@ export const useGardenStore = create<AppStore>()(
       setSelectedSeason: (selectedSeason) => set({ selectedSeason }),
       setPreviewFeedback: (previewFeedback) => set({ previewFeedback }),
       setGardenAnalysis: (gardenAnalysis) => set({ gardenAnalysis }),
+      setGardenInstalledAt: (gardenInstalledAt) => set({ gardenInstalledAt }),
       setCurrentStep: (currentStep) => set({ currentStep }),
       setUser: (user) => set({ user }),
       reset: () => set(initialState),
@@ -132,6 +134,7 @@ export const useGardenStore = create<AppStore>()(
         selectedSeason: state.selectedSeason,
         previewFeedback: state.previewFeedback,
         gardenAnalysis: state.gardenAnalysis,
+        gardenInstalledAt: state.gardenInstalledAt,
         currentStep: state.currentStep,
         user: state.user,
       }),

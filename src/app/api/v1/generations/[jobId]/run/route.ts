@@ -4,10 +4,10 @@ import { requireUser } from '@/lib/api/auth';
 import { generationResult, validateReadyProject } from '@/lib/api/generation';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assertOwnedPath } from '@/lib/api/project';
-import { inspectImage, normalizeMask, normalizeOriginal, trustedComposite } from '@/lib/image/trusted-composite';
-import { runImageEdit, ProviderError } from '@/lib/image/providers';
-import { buildTrustedPrompt, PROMPT_VERSION } from '@/lib/image/prompt';
-import type { GardenRenderPlan } from '@/types';
+import { checkMaskedChange, inspectImage, normalizeMask, normalizeOriginal, trustedComposite } from '@/lib/image/trusted-composite';
+import { imageProviderStrategy, runImageEdit, ProviderError } from '@/lib/image/providers';
+import { buildTrustedPrompt, LEGACY_PROMPT_VERSION, PROMPT_VERSION } from '@/lib/image/prompt';
+import type { ClimateData, GardenRenderPlan, PreferenceAnswers, SceneAnalysis } from '@/types';
 
 export const maxDuration = 120;
 
@@ -48,15 +48,27 @@ export async function POST(request: Request, { params }: { params: { jobId: stri
       if (bytes.length !== metadata.size_bytes || createHash('sha256').update(bytes).digest('hex').toLowerCase() !== metadata.checksum.toLowerCase() || mime !== metadata.content_type) throw new ApiException(422, 'ASSET_CONTENT_MISMATCH', 'Generation asset content does not match its authorization.');
     }
     const original = await normalizeOriginal(originalBytes);
-    const mask = await normalizeMask(maskBytes, original.width, original.height);
-    const prompt = buildTrustedPrompt(project.render_plan as unknown as GardenRenderPlan);
-    const generated = await runImageEdit({ original: original.buffer, mask: mask.providerMask, editMask: mask.editMask, prompt, width: original.width, height: original.height });
+    const improvementsEnabled = process.env.GARDEN_GEN_IMPROVEMENTS_ENABLED === 'true';
+    const providerStrategy = imageProviderStrategy();
+    const mask = await normalizeMask(maskBytes, original.width, original.height, improvementsEnabled);
+    const promptVersion = improvementsEnabled ? PROMPT_VERSION : LEGACY_PROMPT_VERSION;
+    const renderPlan = project.render_plan as unknown as GardenRenderPlan;
+    const prompt = buildTrustedPrompt(renderPlan, improvementsEnabled ? {
+      sceneAnalysis: project.scene_analysis as SceneAnalysis | null,
+      climateData: project.climate_data as ClimateData | null,
+      preferences: project.preferences as PreferenceAnswers | null,
+      imageSize: { width: original.width, height: original.height },
+    } : undefined);
+    const generated = await runImageEdit({ original: original.buffer, mask: mask.providerMask, editMask: mask.editMask, prompt, width: original.width, height: original.height, improvementsEnabled }, undefined, undefined, providerStrategy);
+    if (improvementsEnabled) await inspectImage(generated.output.image, { width: original.width, height: original.height });
     const finalImage = await trustedComposite(original.buffer, generated.output.image, mask.alpha, original.width, original.height);
+    const consistency = await checkMaskedChange(original.buffer, finalImage, mask.hardAlpha, original.width, original.height);
+    if (improvementsEnabled && !consistency.passed) throw new ApiException(502, 'GENERATED_IMAGE_INCONSISTENT', 'Generated image did not preserve or update the requested areas reliably.');
     const resultPath = `${user.id}/${project.id}/preview/${randomUUID()}.png`;
     const upload = await admin.storage.from('garden-assets').upload(resultPath, finalImage, { contentType: 'image/png', upsert: false });
     if (upload.error) throw new ApiException(502, 'RESULT_UPLOAD_FAILED', 'Generated image could not be saved.');
     const now = new Date().toISOString();
-    const projectUpdate = await admin.from('garden_plans').update({ result_path: resultPath, credibility: 'high', status: 'generated', prompt_version: PROMPT_VERSION, rule_version: 'v1', source_metadata: { provider: generated.output.provider, model: generated.output.model, promptVersion: PROMPT_VERSION } } as any).eq('id', project.id).eq('user_id', user.id);
+    const projectUpdate = await admin.from('garden_plans').update({ result_path: resultPath, credibility: 'high', status: 'generated', prompt_version: promptVersion, rule_version: 'v1', source_metadata: { provider: generated.output.provider, model: generated.output.model, providerStrategy, promptVersion, sizeStrategy: generated.output.sizeStrategy, improvementsEnabled, maskAreaRatio: mask.areaRatio, maskedChangeRate: consistency.changedRate } } as any).eq('id', project.id).eq('user_id', user.id);
     if (projectUpdate.error) { await admin.storage.from('garden-assets').remove([resultPath]); throw new ApiException(502, 'PROJECT_UPDATE_FAILED', 'Generated image could not be attached to the project.'); }
     const completed = await admin.from('generation_jobs').update({ status: 'succeeded', provider: generated.output.provider, fallback_provider: generated.usedFallback ? 'dashscope' : null, result_path: resultPath, completed_at: now } as any).eq('id', job.id).eq('status', 'processing').select('*').single();
     if (completed.error) throw completed.error;

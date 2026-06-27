@@ -8,7 +8,7 @@ import Header from '@/components/Header';
 import { IconGlyph, PageIntro } from '@/components/EditorialUI';
 import { OneKeyCard } from '@/components/onekey';
 import { useGardenStore } from '@/store/useGardenStore';
-import { useT } from '@/lib/i18n';
+import { useLang, useT } from '@/lib/i18n';
 import { createClient } from '@/lib/supabase/client';
 import { createGardenAssetSignedUrl } from '@/lib/supabase/storage';
 import type { Database } from '@/lib/supabase/types';
@@ -63,11 +63,13 @@ function safeImageUrl(value?: string | null) {
 export default function ProjectsPage() {
   const router = useRouter();
   const t = useT();
+  const [lang] = useLang();
   const {
     user,
     selectedConcept,
     previewVersions,
     previewImage,
+    gardenInstalledAt,
     climateData,
     recommendations,
     setPhoto,
@@ -309,6 +311,11 @@ export default function ProjectsPage() {
                   <Link href="/upload" className="btn-secondary">
                     {t.projects.startNew}
                   </Link>
+                  {gardenInstalledAt && (
+                    <Link href="/assistant" className="btn-secondary">
+                      {lang === 'zh' ? '养护周报' : 'Care report'}
+                    </Link>
+                  )}
                 </div>
               </OneKeyCard>
             </div>
